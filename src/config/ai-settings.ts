@@ -1,6 +1,6 @@
 export const aiSettings = {
     // Set to true to restrict which models can be selected in the dropdown
-    restrictModels: true,
+    restrictModels: false,
 
     // List of models that are allowed to be selected when restrictModels is true
     // Examples: 'gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-1.0-pro'
