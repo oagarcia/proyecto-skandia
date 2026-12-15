@@ -9,6 +9,9 @@ export function isAllowedEmail(email: unknown): boolean {
   return allowed !== '' && typeof email === 'string' && normalizeEmail(email) === allowed;
 }
 
+/** The only user of the app, for work that runs without a session (daily alerts) */
+export const getOwnerEmail = () => normalizeEmail(process.env.HARVEST_ALLOWED_EMAIL ?? '') || null;
+
 export const authOptions: NextAuthOptions = {
   providers: [
     GoogleProvider({

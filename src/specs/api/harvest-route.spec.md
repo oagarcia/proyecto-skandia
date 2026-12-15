@@ -17,7 +17,7 @@ Leer, guardar y borrar la cartera y los umbrales del usuario autorizado, para ve
 |--------|------|-------------|
 | `GET` | — | `{ success, data: { contracts, settings } \| null, revision: string \| null }` |
 | `PUT` | `{ contracts, settings, revision: string \| null }` | `{ success, revision }` |
-| `DELETE` | — | `{ success }` |
+| `DELETE` | — | `{ success }`. Borra también los dispositivos y los avisos |
 
 **Validaciones (en orden) y errores:** `{ success: false, code, error }`
 
@@ -61,3 +61,4 @@ Leer, guardar y borrar la cartera y los umbrales del usuario autorizado, para ve
 | Fecha | Cambio |
 |-------|--------|
 | 2026-12-15 | Spec inicial creada |
+| 2026-12-15 | Las validaciones comunes pasan a `src/lib/harvest-guard.ts` (`withOwner`), compartidas con `/api/harvest/notifications` |

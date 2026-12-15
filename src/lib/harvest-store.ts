@@ -1,19 +1,36 @@
 import { randomUUID } from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 
+export const MAX_DEVICES = 10;
+
 let tableReady: Promise<void> | null = null;
 
 // 🛡️ SENTINEL: `sql` is a tagged template that sends every value as a query parameter (no SQL injection).
 async function connect() {
   const sql = neon(process.env.DATABASE_URL ?? '');
   // Neon queries run again every time they are awaited; `.then` turns this one into a regular promise.
-  tableReady ??= sql`
-    CREATE TABLE IF NOT EXISTS harvest_state (
-      owner text PRIMARY KEY,
-      payload text NOT NULL,
-      revision text NOT NULL,
-      updated_at timestamptz NOT NULL DEFAULT now()
-    )`.then(() => undefined);
+  tableReady ??= sql.transaction([
+    sql`
+      CREATE TABLE IF NOT EXISTS harvest_state (
+        owner text PRIMARY KEY,
+        payload text NOT NULL,
+        revision text NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`,
+    sql`
+      CREATE TABLE IF NOT EXISTS harvest_device (
+        owner text NOT NULL,
+        id text NOT NULL,
+        payload text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (owner, id)
+      )`,
+    sql`
+      CREATE TABLE IF NOT EXISTS harvest_notice (
+        owner text PRIMARY KEY,
+        payload text NOT NULL
+      )`,
+  ]).then(() => undefined);
   try {
     await tableReady;
   } catch (error) {
@@ -45,5 +62,46 @@ export async function saveState(owner: string, payload: string, expectedRevision
 
 export async function deleteState(owner: string): Promise<void> {
   const sql = await connect();
-  await sql`DELETE FROM harvest_state WHERE owner = ${owner}`;
+  await sql.transaction([
+    sql`DELETE FROM harvest_state WHERE owner = ${owner}`,
+    sql`DELETE FROM harvest_device WHERE owner = ${owner}`,
+    sql`DELETE FROM harvest_notice WHERE owner = ${owner}`,
+  ]);
+}
+
+export async function listDevices(owner: string): Promise<{ id: string; payload: string }[]> {
+  const sql = await connect();
+  const rows = await sql`SELECT id, payload FROM harvest_device WHERE owner = ${owner}`;
+  return rows.map(({ id, payload }) => ({ id, payload }));
+}
+
+export async function saveDevice(owner: string, id: string, payload: string): Promise<void> {
+  const sql = await connect();
+  await sql.transaction([
+    sql`
+      INSERT INTO harvest_device (owner, id, payload) VALUES (${owner}, ${id}, ${payload})
+      ON CONFLICT (owner, id) DO UPDATE SET payload = ${payload}, created_at = now()`,
+    sql`
+      DELETE FROM harvest_device WHERE owner = ${owner} AND id NOT IN (
+        SELECT id FROM harvest_device WHERE owner = ${owner} ORDER BY created_at DESC LIMIT ${MAX_DEVICES}
+      )`,
+  ]);
+}
+
+export async function deleteDevice(owner: string, id: string): Promise<void> {
+  const sql = await connect();
+  await sql`DELETE FROM harvest_device WHERE owner = ${owner} AND id = ${id}`;
+}
+
+export async function loadNotice(owner: string): Promise<string | null> {
+  const sql = await connect();
+  const [row] = await sql`SELECT payload FROM harvest_notice WHERE owner = ${owner}`;
+  return row?.payload ?? null;
+}
+
+export async function saveNotice(owner: string, payload: string): Promise<void> {
+  const sql = await connect();
+  await sql`
+    INSERT INTO harvest_notice (owner, payload) VALUES (${owner}, ${payload})
+    ON CONFLICT (owner) DO UPDATE SET payload = ${payload}`;
 }

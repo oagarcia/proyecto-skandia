@@ -111,6 +111,10 @@ Avisa cuándo conviene pasar ganancias de renta variable a FPV Strategist Liquid
    - `http://localhost:3000/api/auth/callback/google` (con `pnpm dev-https`, usa `https://`)
 3. **Variables:** agrega en Vercel las de [`.env.example`](.env.example), excepto `NEXTAUTH_URL`, y vuelve a desplegar. En local, cópialas a `.env.local`.
 
+4. **Avisos (opcional):** la app revisa tus fondos cada mañana ([`vercel.json`](vercel.json)) y avisa las alertas nuevas, sin montos. Necesita `CRON_SECRET`.
+   - **Notificaciones:** crea las claves con `npx web-push generate-vapid-keys` y actívalas en cada dispositivo desde el panel. En iPhone, primero agrega la app a la pantalla de inicio desde Safari.
+   - **Correo:** crea una cuenta en [Resend](https://resend.com) con el mismo correo de `HARVEST_ALLOWED_EMAIL` y guarda la clave en `RESEND_API_KEY`.
+
 El login no funciona en los despliegues *preview*, porque su dirección no está registrada en Google. Guarda una copia de `HARVEST_ENCRYPTION_KEY` en un gestor de contraseñas: sin ella, los datos guardados no se pueden leer.
 
 ---

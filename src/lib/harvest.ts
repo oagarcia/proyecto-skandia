@@ -83,6 +83,11 @@ export function evaluateHarvest({ holding, fund, series, settings, today }: Harv
   return { status, balance, gainPct, drawdownPct, amount, lastDate: last.date };
 }
 
+/** The gain is measured from the last harvest when it is more recent than the window */
+export function isSinceHarvest(holding: Holding, lastDate: string | undefined, settings: HarvestSettings): boolean {
+  return !!holding.harvestedAt && !!lastDate && holding.harvestedAt > addDays(lastDate, -settings.windowDays);
+}
+
 export function applyHarvest(
   contract: Contract,
   fundId: string,

@@ -37,6 +37,13 @@ Inicio de sesión con Google para el único usuario autorizado. Protege los sald
 **Postcondiciones:**
 - MUST retornar el correo normalizado de la sesión, o `null` si no hay sesión o el correo ya no está permitido
 
+### `getOwnerEmail(): string | null`
+
+El único usuario de la app, para la revisión diaria, que corre sin sesión. No autoriza peticiones.
+
+**Postcondiciones:**
+- MUST retornar el correo permitido normalizado, o `null` si no está configurado
+
 **Invariantes de seguridad:**
 - `[SENTINEL]` La lista permitida falla cerrada: sin variable configurada nadie entra.
 - `[SENTINEL]` El correo se verifica en cada petición, no solo al entrar, para que cambiar `HARVEST_ALLOWED_EMAIL` revoque las sesiones abiertas.
@@ -52,6 +59,7 @@ Inicio de sesión con Google para el único usuario autorizado. Protege los sald
 | MUST fallar cerrada | `src/lib/auth.test.ts` | `"should reject everyone when no email is configured"` | COVERED |
 | MUST exigir correo verificado | `src/lib/auth.test.ts` | `"should require a verified Google email to sign in"` | COVERED |
 | MUST verificar en cada petición | `src/lib/auth.test.ts` | `"should re-check the allowed email on every request"` | COVERED |
+| MUST `getOwnerEmail` | `src/lib/auth.test.ts` | `"should return the normalized owner or null"` | COVERED |
 
 ---
 
@@ -60,3 +68,4 @@ Inicio de sesión con Google para el único usuario autorizado. Protege los sald
 | Fecha | Cambio |
 |-------|--------|
 | 2026-12-15 | Spec inicial creada |
+| 2026-12-15 | Nueva función `getOwnerEmail` |
