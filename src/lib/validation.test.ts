@@ -1,5 +1,5 @@
 // @spec src/specs/lib/validation.spec.md
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import {
     validatePortfolio,
     validatePortfolioName,
@@ -10,7 +10,9 @@ import {
     MAX_TYPE_LENGTH,
     MAX_RISK_LENGTH,
     MAX_RETURN_LENGTH,
+    MAX_MODEL_LENGTH,
 } from './validation';
+import { aiSettings } from '@/config/ai-settings';
 
 const VALID_PORTFOLIO = {
     name: 'FPV Skandia Acciones Colombia',
@@ -183,6 +185,12 @@ describe('validateApiKey', () => {
 });
 
 describe('validateModel', () => {
+    const originalRestrictModels = aiSettings.restrictModels;
+
+    afterEach(() => {
+        aiSettings.restrictModels = originalRestrictModels;
+    });
+
     it('should return valid when model is absent (undefined, null)', () => {
         expect(validateModel(undefined).valid).toBe(true);
         expect(validateModel(null).valid).toBe(true);
@@ -193,15 +201,56 @@ describe('validateModel', () => {
         expect(validateModel({}).valid).toBe(false);
     });
 
-    it('should reject models not in allowedModels', () => {
+    it('should reject models not in allowedModels when restrictModels is true', () => {
+        aiSettings.restrictModels = true;
         expect(validateModel('gpt-4').valid).toBe(false);
         expect(validateModel('claude-3').valid).toBe(false);
         expect(validateModel('gemini-fake-model').valid).toBe(false);
     });
 
     it('should accept a model in allowedModels', () => {
-        expect(validateModel('gemini-2.5-flash-lite').valid).toBe(true);
-        expect(validateModel('gemini-2.5-pro').valid).toBe(true);
+        for (const restrictModels of [true, false]) {
+            aiSettings.restrictModels = restrictModels;
+            for (const model of aiSettings.allowedModels) {
+                expect(validateModel(model).valid).toBe(true);
+            }
+        }
+    });
+
+    it('should accept well-formed Gemini models outside allowedModels when restrictModels is false', () => {
+        aiSettings.restrictModels = false;
+        for (const model of ['gemini-9.9-pro-preview-05-06', 'gemini-unlisted']) {
+            expect(aiSettings.allowedModels).not.toContain(model);
+            expect(validateModel(model).valid).toBe(true);
+        }
+    });
+
+    it('should reject malformed model IDs when restrictModels is false', () => {
+        aiSettings.restrictModels = false;
+        const malformed = [
+            'gpt-4',
+            'gemini-',
+            'models/gemini-2.5-pro',
+            'gemini-2.5-pro/../../files',
+            'gemini-..',
+            'gemini-2.5-pro?key=x',
+            'gemini-2.5-pro#x',
+            'gemini-2.5-pro%2F',
+            'gemini-2.5-pro:generateContent',
+            'gemini-2.5 pro',
+            'gemini-2.5-pro\n',
+        ];
+        for (const model of malformed) {
+            expect(validateModel(model).valid, JSON.stringify(model)).toBe(false);
+        }
+    });
+
+    it('should reject model IDs exceeding MAX_MODEL_LENGTH when restrictModels is false', () => {
+        aiSettings.restrictModels = false;
+        const prefix = 'gemini-';
+        const atLimit = prefix + 'a'.repeat(MAX_MODEL_LENGTH - prefix.length);
+        expect(validateModel(atLimit).valid).toBe(true);
+        expect(validateModel(atLimit + 'a').valid).toBe(false);
     });
 });
 

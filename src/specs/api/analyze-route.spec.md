@@ -2,7 +2,7 @@
 
 **Archivo:** `src/app/api/analyze/route.ts`
 **Creada:** 2026-04-14
-**Última revisión:** 2026-10-03
+**Última revisión:** 2026-12-14
 **Estado:** ACTIVE
 
 ## Propósito
@@ -29,7 +29,7 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 1. Rate limit: 20 req/min por IP → `429`
 2. `apiKey` ausente → `400`
 3. `apiKey` inválida (formato) → `400`
-4. `model` inválido (no en allowedModels) → `400`
+4. `model` inválido → `400` (fuera de `allowedModels` si `restrictModels` es `true`; formato o longitud inválidos si es `false`)
 5. `portfolio` inválido (estructura, caracteres, longitudes) → `400`
 6. Lanzar browser compartido (best-effort, falla silenciosa con fallback a instancias individuales)
 7. **Fetching paralelo:** PDF + Yahoo Finance se inician simultáneamente
@@ -114,3 +114,4 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 |-------|--------|
 | 2026-04-14 | Spec inicial creada |
 | 2026-10-03 | Se documenta `pdfUrl` (data URL vía `buildPdfDataUrl`) y `modelUsed` en la respuesta 200; `getPortfolioPdf` ya no recibe el browser compartido |
+| 2026-12-14 | La validación de `model` respeta `aiSettings.restrictModels` (ver `validation.spec.md`) |

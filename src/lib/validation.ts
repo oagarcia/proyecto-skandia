@@ -3,6 +3,7 @@ export const MAX_TYPE_LENGTH = 50;
 export const MAX_RISK_LENGTH = 50;
 export const MAX_VALUE_LENGTH = 50;
 export const MAX_RETURN_LENGTH = 20;
+export const MAX_MODEL_LENGTH = 100;
 
 import { aiSettings } from '@/config/ai-settings';
 
@@ -126,12 +127,23 @@ export function validateApiKey(key: unknown): { valid: boolean; error?: string }
   return { valid: true };
 }
 
+// Gemini model ID: alphanumeric segments separated by a single '.' or '-'.
+const GEMINI_MODEL_ID_REGEX = /^gemini-[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*$/;
+
 export function validateModel(model: unknown): { valid: boolean; error?: string } {
   if (!model) return { valid: true }; // Optional, falls back to default list if not provided
   if (typeof model !== 'string') {
     return { valid: false, error: 'Model must be a string' };
   }
-  if (!aiSettings.allowedModels.includes(model)) {
+  if (aiSettings.restrictModels) {
+    if (!aiSettings.allowedModels.includes(model)) {
+      return { valid: false, error: 'Invalid model selected' };
+    }
+    return { valid: true };
+  }
+  // 🛡️ SENTINEL: Without the allowlist, the ID is still untrusted and ends up in the Gemini request URL.
+  // Bounding its length and format prevents path traversal / URL injection and oversized payloads.
+  if (model.length > MAX_MODEL_LENGTH || !GEMINI_MODEL_ID_REGEX.test(model)) {
     return { valid: false, error: 'Invalid model selected' };
   }
   return { valid: true };
