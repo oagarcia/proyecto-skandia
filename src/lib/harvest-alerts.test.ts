@@ -75,6 +75,7 @@ describe('buildMessage', () => {
     expect(body.match(/Fondo Uno/g)).toHaveLength(1);
     expect(body).toContain('Fondo Uno subió 6,2% en 30 días y está a 0,0% de su pico.');
     expect(body).toContain('Fondo Dos subió 7,0% desde tu último traslado');
+    expect(body).toContain('márcalo en la app con «Ya lo hice»');
     expect(title + body).not.toMatch(/\$|Privado|1234|5678/);
   });
 });

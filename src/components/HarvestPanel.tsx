@@ -12,7 +12,7 @@ import {
 } from '@/lib/harvest';
 import type { HarvestState } from '@/lib/harvest-api';
 import {
-  buildHoldings, matchFund, MAX_ALIAS_LENGTH, MAX_HOLDINGS_TEXT_LENGTH, parseHoldingsText,
+  buildHoldings, detectHarvested, matchFund, MAX_ALIAS_LENGTH, MAX_HOLDINGS_TEXT_LENGTH, parseHoldingsText,
   type CatalogFund, type Contract, type Holding, type ParseResult,
 } from '@/lib/holdings';
 import NotificationSettings from './NotificationSettings';
@@ -24,6 +24,7 @@ const decimal = new Intl.NumberFormat('es-CO', { minimumFractionDigits: 1, maxim
 const percent = (value: number) => `${decimal.format(value)}%`;
 const formatDate = (date: string) =>
   new Date(`${date}T00:00:00`).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' });
+const createContractId = () => `contract-${Date.now()}`;
 /** Local date as YYYY-MM-DD */
 const getToday = () => new Date().toLocaleDateString('en-CA');
 
@@ -38,7 +39,7 @@ const ImportForm = ({ catalog, contract, defaultAlias, onSave, onCancel }: {
   catalog: CatalogFund[];
   contract?: Contract;
   defaultAlias: string;
-  onSave: (alias: string, entries: { fundId: string; units: number }[]) => void;
+  onSave: (alias: string, entries: { fundId: string; units: number }[], harvestedIds: string[]) => void;
   onCancel: () => void;
 }) => {
   const id = useId();
@@ -46,9 +47,12 @@ const ImportForm = ({ catalog, contract, defaultAlias, onSave, onCancel }: {
   const [text, setText] = useState('');
   const [result, setResult] = useState<ParseResult | null>(null);
   const [fundIds, setFundIds] = useState<string[]>([]);
+  // Drops in units that the user says were not a transfer to the target fund
+  const [notHarvested, setNotHarvested] = useState<string[]>([]);
 
   const handleText = (value: string) => {
     setText(value);
+    setNotHarvested([]);
     if (!value.trim()) {
       setResult(null);
       return;
@@ -62,13 +66,16 @@ const ImportForm = ({ catalog, contract, defaultAlias, onSave, onCancel }: {
   const total = result?.rows.reduce((sum, row) => sum + row.balance, 0) ?? 0;
   const canSave = !!result && result.rows.length > 0 && fundIds.every(Boolean) && fundIds.some(fundId => fundId !== SKIP);
 
+  const entries = (result?.rows ?? [])
+    .map((row, index) => ({ fundId: fundIds[index], units: row.units }))
+    .filter(entry => entry.fundId !== SKIP);
+  const equityIds = new Set(catalog.filter(fund => fund.type === 'RV').map(fund => fund.id));
+  const detectedIds = contract ? detectHarvested(contract.holdings, entries, equityIds, harvestTargetId) : [];
+
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!result || !canSave) return;
-    const entries = result.rows
-      .map((row, index) => ({ fundId: fundIds[index], units: row.units }))
-      .filter(entry => entry.fundId !== SKIP);
-    onSave(alias.trim() || defaultAlias, entries);
+    if (!canSave) return;
+    onSave(alias.trim() || defaultAlias, entries, detectedIds.filter(fundId => !notHarvested.includes(fundId)));
   };
 
   return (
@@ -163,6 +170,27 @@ const ImportForm = ({ catalog, contract, defaultAlias, onSave, onCancel }: {
             </tfoot>
           </table>
         </div>
+      )}
+
+      {detectedIds.length > 0 && (
+        <fieldset className="bg-emerald-500/10 border border-emerald-500/40 rounded-xl p-4 space-y-2 text-sm">
+          <legend className="sr-only">Traslados detectados</legend>
+          <p className="text-slate-300">
+            Bajaron las unidades de estos fondos y subió Liquidez Col. Si moviste ganancias, su conteo empieza de nuevo y no se repite la alerta.
+            Desmarca los que bajaron por otra razón.
+          </p>
+          {detectedIds.map(fundId => (
+            <label key={fundId} className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={!notHarvested.includes(fundId)}
+                onChange={event => setNotHarvested(prev => (event.target.checked ? prev.filter(id => id !== fundId) : [...prev, fundId]))}
+                className="mt-1 accent-emerald-500"
+              />
+              Moví ganancias de {catalog.find(fund => fund.id === fundId)?.name} a Liquidez Col
+            </label>
+          ))}
+        </fieldset>
       )}
 
       <button type="submit" disabled={!canSave} className={primaryButton}>Guardar contrato</button>
@@ -468,12 +496,12 @@ export default function HarvestPanel({ funds, isLoading, isMock }: {
     { settings, contracts },
   );
 
-  const handleImport = async (alias: string, entries: { fundId: string; units: number }[]) => {
+  const handleImport = async (alias: string, entries: { fundId: string; units: number }[], harvestedIds: string[]) => {
     const existing = contracts.find(contract => contract.id === importing);
     const updated: Contract = {
-      id: existing?.id ?? `contract-${Date.now()}`,
+      id: existing?.id ?? createContractId(),
       alias,
-      holdings: buildHoldings(entries, existing?.holdings),
+      holdings: buildHoldings(entries, existing?.holdings, { fundIds: harvestedIds, date: today }),
     };
     const saved = await save({
       settings,

@@ -34,6 +34,7 @@ Decidir, sin navegador, qué alertas de harvesting hay hoy, cuáles ya se avisar
 
 **Postcondiciones:**
 - MUST nombrar cada fondo una vez, con su ganancia y distancia al pico
+- MUST recordar que el traslado se marca en la app, porque la app no lo ve
 
 **Invariantes de seguridad:**
 - `[SENTINEL]` El mensaje no lleva montos, saldos ni nombres de contratos: pasa por terceros (correo, servicios push) y se ve en la pantalla de bloqueo.
@@ -49,6 +50,7 @@ Decidir, sin navegador, qué alertas de harvesting hay hoy, cuáles ya se avisar
 | MUST no repetir antes de 7 días | `src/lib/harvest-alerts.test.ts` | `"should notify once every seven days"` | COVERED |
 | MUST avisar tras un traslado nuevo | `src/lib/harvest-alerts.test.ts` | `"should notify again after a new harvest"` | COVERED |
 | MUST descartar registros vencidos | `src/lib/harvest-alerts.test.ts` | `"should notify once every seven days"` | COVERED |
+| MUST recordar marcar el traslado | `src/lib/harvest-alerts.test.ts` | `"should describe each fund once without private data"` | COVERED |
 | MUST texto sin montos ni contratos | `src/lib/harvest-alerts.test.ts` | `"should describe each fund once without private data"` | COVERED |
 
 ---
@@ -58,3 +60,4 @@ Decidir, sin navegador, qué alertas de harvesting hay hoy, cuáles ya se avisar
 | Fecha | Cambio |
 |-------|--------|
 | 2026-12-15 | Spec inicial creada |
+| 2026-12-15 | El mensaje recuerda marcar el traslado |

@@ -43,11 +43,21 @@ Ninguna. Funciones puras, sin acceso a red ni a almacenamiento.
 - MUST usar el valor de unidad (redondeado a 2 decimales) si el nombre no da una coincidencia única
 - MUST retornar `null` si sigue siendo ambiguo o no hay coincidencia. Nunca adivina.
 
-### `buildHoldings(entries: { fundId: string; units: number }[], previous?: Holding[]): Holding[]`
+### `detectHarvested(previous: Holding[], next: { fundId, units }[], equityIds: ReadonlySet<string>, targetId: string): string[]`
+
+**Descripción:** Fondos que parecen haber pasado ganancias al fondo de destino, al comparar los saldos guardados con los recién pegados. El usuario confirma antes de guardar.
+
+**Postcondiciones:**
+- MUST incluir solo fondos de `equityIds` que siguen en la cartera y cuyas unidades bajaron al menos `MIN_UNITS_DROP` (0,5%)
+- MUST retornar `[]` si las unidades de `targetId` no subieron (por ejemplo, en un retiro)
+- MUST sumar las filas repetidas de un fondo antes de comparar
+
+### `buildHoldings(entries: { fundId: string; units: number }[], previous?: Holding[], harvested?: { fundIds: string[]; date: string }): Holding[]`
 
 **Postcondiciones:**
 - MUST sumar las unidades de filas con el mismo fondo
 - MUST conservar `harvestedAt` y `snoozedUntil` de `previous` para los fondos que siguen en la cartera
+- MUST registrar `harvestedAt = date` y quitar `snoozedUntil` en los fondos de `harvested`, igual que `applyHarvest`
 
 ### `parseStoredContracts(value: unknown): Contract[]`
 
@@ -80,6 +90,10 @@ Ninguna. Funciones puras, sin acceso a red ni a almacenamiento.
 | MUST usar valor de unidad como respaldo | `src/lib/holdings.test.ts` | `"should fall back to the unit value"` | COVERED |
 | MUST retornar null si es ambiguo | `src/lib/holdings.test.ts` | `"should return null when ambiguous or unknown"` | COVERED |
 | MUST sumar duplicados y conservar fechas | `src/lib/holdings.test.ts` | `"should merge duplicates and keep harvest dates"` | COVERED |
+| MUST reiniciar solo los marcados | `src/lib/holdings.test.ts` | `"should restart the count only in the harvested funds"` | COVERED |
+| MUST detectar traslados | `src/lib/holdings.test.ts` | `"should detect equity funds that moved gains to the target"` | COVERED |
+| MUST ignorar retiros y diferencias mínimas | `src/lib/holdings.test.ts` | `"should ignore withdrawals and small differences"` | COVERED |
+| MUST sumar filas repetidas | `src/lib/holdings.test.ts` | `"should add up repeated rows before comparing"` | COVERED |
 | MUST descartar datos guardados inválidos | `src/lib/holdings.test.ts` | `"should discard malformed stored data"` | COVERED |
 | MUST NOT hacer I/O | — | *(revisión de código: funciones puras)* | N/A |
 
@@ -96,3 +110,4 @@ Ninguna. Funciones puras, sin acceso a red ni a almacenamiento.
 | Fecha | Cambio |
 |-------|--------|
 | 2026-12-15 | Spec inicial creada |
+| 2026-12-15 | `detectHarvested` y `buildHoldings` con `harvested`: pegar los saldos después de un traslado también reinicia el conteo |
