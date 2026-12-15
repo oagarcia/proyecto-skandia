@@ -36,6 +36,10 @@ Decidir cuándo conviene pasar la ganancia de un fondo de renta variable al fond
 - MUST calcular `amount = saldo × g / (1 + g) × harvestPct / 100`
 - En cualquier otro caso retorna `watching`
 
+### `isSinceHarvest(holding, lastDate, settings): boolean`
+
+Indica si la ganancia se mide desde el último traslado y no desde el inicio de la ventana.
+
 ### `applyHarvest(contract, fundId, amount, unitValues, targetId, date): Contract`
 
 **Postcondiciones:**
@@ -88,3 +92,4 @@ Decidir cuándo conviene pasar la ganancia de un fondo de renta variable al fond
 | Fecha | Cambio |
 |-------|--------|
 | 2026-12-15 | Spec inicial creada |
+| 2026-12-15 | `isSinceHarvest` pasa del panel a este módulo, para usarla también en los avisos |

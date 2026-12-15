@@ -7,7 +7,7 @@
 
 ## Propósito
 
-Guardar la cartera cifrada en Postgres (Neon): una fila por usuario.
+Guardar en Postgres (Neon), cifrados, la cartera, los dispositivos con notificaciones y el registro de avisos.
 
 ## Dependencias
 
@@ -25,7 +25,22 @@ CREATE TABLE IF NOT EXISTS harvest_state (
 )
 ```
 
-La tabla se crea sola en la primera consulta de cada instancia.
+```sql
+CREATE TABLE IF NOT EXISTS harvest_device (
+  owner text NOT NULL,
+  id text NOT NULL,            -- SHA-256 del endpoint
+  payload text NOT NULL,       -- suscripción push cifrada
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (owner, id)
+)
+
+CREATE TABLE IF NOT EXISTS harvest_notice (
+  owner text PRIMARY KEY,
+  payload text NOT NULL        -- avisos enviados y última revisión, cifrado
+)
+```
+
+Las tablas se crean solas en la primera consulta de cada instancia.
 
 ---
 
@@ -45,7 +60,17 @@ La tabla se crea sola en la primera consulta de cada instancia.
 ### `deleteState(owner): Promise<void>`
 
 **Postcondiciones:**
-- MUST borrar la fila del usuario
+- MUST borrar la cartera, los dispositivos y el registro de avisos del usuario, todo en una transacción
+
+### `listDevices(owner)`, `saveDevice(owner, id, payload)`, `deleteDevice(owner, id)`
+
+**Postcondiciones:**
+- MUST conservar solo los `MAX_DEVICES` (10) dispositivos más recientes
+- Guardar un dispositivo que ya existe lo reemplaza
+
+### `loadNotice(owner)`, `saveNotice(owner, payload)`
+
+Solo escribe la revisión diaria, así que no lleva control de revisión.
 
 **Invariantes de seguridad:**
 - `[SENTINEL]` Todos los valores van como parámetros de consulta, nunca concatenados (inyección SQL).
@@ -57,7 +82,7 @@ La tabla se crea sola en la primera consulta de cada instancia.
 
 | Regla | Estado |
 |-------|--------|
-| MUST de `loadState`, `saveState` y `deleteState` | MISSING (requiere Postgres; verificado a mano con PGlite) |
+| MUST de todas las funciones | MISSING (requiere Postgres; verificado a mano con PGlite) |
 
 ---
 
@@ -66,3 +91,4 @@ La tabla se crea sola en la primera consulta de cada instancia.
 | Fecha | Cambio |
 |-------|--------|
 | 2026-12-15 | Spec inicial creada |
+| 2026-12-15 | Tablas de dispositivos y avisos; `deleteState` borra las tres |

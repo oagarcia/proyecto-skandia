@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('next-auth', () => ({ getServerSession: vi.fn() }));
 
 import { getServerSession } from 'next-auth';
-import { authOptions, getAuthorizedEmail, isAllowedEmail } from './auth';
+import { authOptions, getAuthorizedEmail, getOwnerEmail, isAllowedEmail } from './auth';
 
 beforeEach(() => vi.stubEnv('HARVEST_ALLOWED_EMAIL', ' Owner@Example.com '));
 afterEach(() => vi.unstubAllEnvs());
@@ -25,6 +25,14 @@ describe('isAllowedEmail', () => {
             expect(isAllowedEmail('')).toBe(false);
             expect(isAllowedEmail(undefined)).toBe(false);
         }
+    });
+});
+
+describe('getOwnerEmail', () => {
+    it('should return the normalized owner or null', () => {
+        expect(getOwnerEmail()).toBe('owner@example.com');
+        vi.stubEnv('HARVEST_ALLOWED_EMAIL', ' ');
+        expect(getOwnerEmail()).toBeNull();
     });
 });
 

@@ -7,7 +7,7 @@ import {
   harvestSettingsLimits, harvestTargetId, type HarvestSettings,
 } from '@/config/harvest-settings';
 import {
-  addDays, applyHarvest, evaluateHarvest, parseSeries,
+  addDays, applyHarvest, evaluateHarvest, isSinceHarvest, parseSeries,
   type HarvestEvaluation, type SeriesPoint,
 } from '@/lib/harvest';
 import type { HarvestState } from '@/lib/harvest-api';
@@ -15,6 +15,7 @@ import {
   buildHoldings, matchFund, MAX_ALIAS_LENGTH, MAX_HOLDINGS_TEXT_LENGTH, parseHoldingsText,
   type CatalogFund, type Contract, type Holding, type ParseResult,
 } from '@/lib/holdings';
+import NotificationSettings from './NotificationSettings';
 import { useHarvestStore } from './useHarvestStore';
 
 // --- Formatting -----------------------------------------------------------
@@ -228,10 +229,6 @@ interface EvaluatedHolding {
   isLoading: boolean;
 }
 
-/** The gain is measured from the last harvest when it is more recent than the window */
-const isSinceHarvest = ({ holding, evaluation }: EvaluatedHolding, settings: HarvestSettings) =>
-  !!holding.harvestedAt && !!evaluation.lastDate && holding.harvestedAt > addDays(evaluation.lastDate, -settings.windowDays);
-
 const statusText = ({ evaluation, isLoading, holding }: EvaluatedHolding, settings: HarvestSettings) => {
   if (holding.fundId === harvestTargetId) return 'Fondo de destino';
   if (isLoading && evaluation.status === 'no-data') return 'Cargando…';
@@ -304,7 +301,7 @@ const ContractCard = ({ contract, items, settings, onUpdate, onRemove, onHarvest
             </p>
             <p className="text-sm text-slate-300 mt-1">
               {item.fund?.name} subió {percent(item.evaluation.gainPct)}
-              {isSinceHarvest(item, settings)
+              {isSinceHarvest(item.holding, item.evaluation.lastDate, settings)
                 ? ' desde tu último traslado'
                 : ` en ${settings.windowDays} días`}
               {' '}y está a {percent(item.evaluation.drawdownPct)} de su pico de 12 meses.
@@ -342,7 +339,7 @@ const ContractCard = ({ contract, items, settings, onUpdate, onRemove, onHarvest
                   <td className="py-2 pr-4 text-right tabular-nums">{total > 0 ? percent((evaluation.balance / total) * 100) : '—'}</td>
                   <td className={`py-2 pr-4 text-right tabular-nums ${!hasSignal ? 'text-slate-500' : evaluation.gainPct >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>
                     {hasSignal ? percent(evaluation.gainPct) : '—'}
-                    {hasSignal && isSinceHarvest(item, settings) && <span className="block text-[10px] text-slate-500">desde tu traslado</span>}
+                    {hasSignal && isSinceHarvest(item.holding, item.evaluation.lastDate, settings) && <span className="block text-[10px] text-slate-500">desde tu traslado</span>}
                   </td>
                   <td className="py-2 pr-4 text-right tabular-nums">{hasSignal ? percent(evaluation.drawdownPct) : '—'}</td>
                   <td className={`py-2 ${evaluation.status === 'alert' ? 'text-emerald-400 font-semibold' : 'text-slate-400'}`}>
@@ -605,6 +602,7 @@ export default function HarvestPanel({ funds, isLoading, isMock }: {
             {contracts.length > 0 && (
               <>
                 <SettingsForm settings={settings} onSave={next => save({ contracts, settings: next }, 'Ajustes guardados.', { contracts, settings })} />
+                <NotificationSettings />
                 <p className="text-sm text-slate-300">
                   {isEvaluating
                     ? 'Revisando tus fondos de renta variable…'
