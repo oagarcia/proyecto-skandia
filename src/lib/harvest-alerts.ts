@@ -71,6 +71,9 @@ export function buildMessage(alerts: FundAlert[], settings: HarvestSettings): Al
   });
   return {
     title: funds.length === 1 ? 'Un fondo con ganancias para asegurar' : `${funds.length} fondos con ganancias para asegurar`,
-    body: [...lines, 'Abre la app para ver cuánto mover a Liquidez Col.'].join('\n'),
+    body: [
+      ...lines,
+      'Abre la app para ver cuánto mover a Liquidez Col. Cuando hagas el traslado, márcalo en la app con «Ya lo hice».',
+    ].join('\n'),
   };
 }

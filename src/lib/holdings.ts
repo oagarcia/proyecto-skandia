@@ -96,16 +96,41 @@ export function matchFund(row: ParsedRow, catalog: CatalogFund[]): string | null
   return byValue.length === 1 ? byValue[0].id : null;
 }
 
-export function buildHoldings(entries: { fundId: string; units: number }[], previous: Holding[] = []): Holding[] {
+interface HoldingEntry {
+  fundId: string;
+  units: number;
+}
+
+/** Smaller drops are rounding or estimate differences, not transfers */
+const MIN_UNITS_DROP = 0.005;
+
+function sumUnits(entries: HoldingEntry[]): Map<string, number> {
   const unitsByFund = new Map<string, number>();
   for (const { fundId, units } of entries) {
     unitsByFund.set(fundId, (unitsByFund.get(fundId) ?? 0) + units);
   }
-  return Array.from(unitsByFund, ([fundId, units]) => ({
-    ...previous.find(holding => holding.fundId === fundId),
-    fundId,
-    units,
-  }));
+  return unitsByFund;
+}
+
+/** Equity funds that seem to have moved gains to the target since the last import. The user confirms them. */
+export function detectHarvested(
+  previous: Holding[], next: HoldingEntry[], equityIds: ReadonlySet<string>, targetId: string,
+): string[] {
+  const before = sumUnits(previous);
+  const after = sumUnits(next);
+  if ((after.get(targetId) ?? 0) <= (before.get(targetId) ?? 0)) return [];
+  return [...after]
+    .filter(([fundId, units]) => equityIds.has(fundId) && units <= (before.get(fundId) ?? 0) * (1 - MIN_UNITS_DROP))
+    .map(([fundId]) => fundId);
+}
+
+export function buildHoldings(
+  entries: HoldingEntry[], previous: Holding[] = [], harvested?: { fundIds: string[]; date: string },
+): Holding[] {
+  return Array.from(sumUnits(entries), ([fundId, units]): Holding => {
+    if (harvested?.fundIds.includes(fundId)) return { fundId, units, harvestedAt: harvested.date };
+    return { ...previous.find(holding => holding.fundId === fundId), fundId, units };
+  });
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;

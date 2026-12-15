@@ -1,7 +1,7 @@
 // @spec src/specs/lib/holdings.spec.md
 import { describe, it, expect } from 'vitest';
 import {
-    parseHoldingsText, matchFund, buildHoldings, parseStoredContracts,
+    parseHoldingsText, matchFund, buildHoldings, detectHarvested, parseStoredContracts,
     MAX_HOLDINGS_TEXT_LENGTH, type CatalogFund, type ParsedRow,
 } from './holdings';
 
@@ -105,6 +105,46 @@ describe('buildHoldings', () => {
             { fundId: 'A1', units: 3, harvestedAt: '2026-11-01', snoozedUntil: '2026-11-08' },
             { fundId: 'A2', units: 5 },
         ]);
+    });
+});
+
+describe('buildHoldings after a harvest', () => {
+    it('should restart the count only in the harvested funds', () => {
+        const previous = [
+            { fundId: 'A1', units: 10, harvestedAt: '2026-10-01', snoozedUntil: '2026-11-08' },
+            { fundId: 'A2', units: 10, harvestedAt: '2026-10-01' },
+        ];
+        const entries = [{ fundId: 'A1', units: 9 }, { fundId: 'A2', units: 10 }];
+        expect(buildHoldings(entries, previous, { fundIds: ['A1'], date: '2026-11-05' })).toEqual([
+            { fundId: 'A1', units: 9, harvestedAt: '2026-11-05' },
+            { fundId: 'A2', units: 10, harvestedAt: '2026-10-01' },
+        ]);
+    });
+});
+
+describe('detectHarvested', () => {
+    const previous = [{ fundId: 'CASH', units: 1000 }, { fundId: 'EQ1', units: 100 }, { fundId: 'EQ2', units: 100 }, { fundId: 'BOND', units: 100 }];
+    const detect = (units: Record<string, number>) => detectHarvested(
+        previous,
+        Object.entries({ CASH: 1100, EQ1: 100, EQ2: 100, BOND: 100, ...units }).map(([fundId, value]) => ({ fundId, units: value })),
+        new Set(['EQ1', 'EQ2', 'EQ3']),
+        'CASH',
+    );
+
+    it('should detect equity funds that moved gains to the target', () => {
+        expect(detect({ EQ1: 94 })).toEqual(['EQ1']);
+        expect(detect({ EQ1: 94, EQ2: 95, BOND: 50, EQ3: 5 })).toEqual(['EQ1', 'EQ2']);
+    });
+
+    it('should ignore withdrawals and small differences', () => {
+        expect(detect({ EQ1: 94, CASH: 1000 })).toEqual([]);
+        expect(detect({ EQ1: 99.6 })).toEqual([]);
+        expect(detect({ EQ1: 110 })).toEqual([]);
+    });
+
+    it('should add up repeated rows before comparing', () => {
+        const next = [{ fundId: 'CASH', units: 1100 }, { fundId: 'EQ1', units: 60 }, { fundId: 'EQ1', units: 40 }];
+        expect(detectHarvested(previous, next, new Set(['EQ1']), 'CASH')).toEqual([]);
     });
 });
 
