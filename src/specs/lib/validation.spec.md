@@ -2,7 +2,7 @@
 
 **Archivo:** `src/lib/validation.ts`
 **Creada:** 2026-04-14
-**Última revisión:** 2026-10-03
+**Última revisión:** 2026-12-14
 **Estado:** ACTIVE
 
 ## Propósito
@@ -11,7 +11,7 @@ Validar y sanitizar todos los inputs que llegan desde el exterior (requests HTTP
 
 ## Dependencias
 
-- `@/config/ai-settings` — para validar el modelo contra la lista de modelos permitidos
+- `@/config/ai-settings` — `restrictModels` y `allowedModels`, para validar el modelo seleccionado
 
 ## Constantes exportadas
 
@@ -22,6 +22,7 @@ Validar y sanitizar todos los inputs que llegan desde el exterior (requests HTTP
 | `MAX_RISK_LENGTH` | 50 | Longitud máxima del perfil de riesgo |
 | `MAX_VALUE_LENGTH` | 50 | Longitud máxima del campo value (cuando es string) |
 | `MAX_RETURN_LENGTH` | 20 | Longitud máxima de cada campo de retorno |
+| `MAX_MODEL_LENGTH` | 100 | Longitud máxima del ID de modelo cuando `restrictModels` es `false` |
 
 ## Tipos exportados
 
@@ -102,13 +103,19 @@ interface Portfolio {
 
 ### `validateModel(model: unknown): { valid: boolean; error?: string }`
 
-**Descripción:** Valida que un modelo Gemini seleccionado esté en la lista de modelos permitidos. El modelo es un campo opcional.
+**Descripción:** Valida el modelo Gemini seleccionado. Con `aiSettings.restrictModels === true` exige que esté en `allowedModels`; con `false` acepta cualquier ID de Gemini con formato seguro. El modelo es un campo opcional.
 
 **Postcondiciones:**
 - MUST retornar `{ valid: true }` si `model` es falsy (`undefined`, `null`, `""`, `0`)
 - MUST retornar `{ valid: false }` si `model` no es string (pero es truthy)
-- MUST retornar `{ valid: false }` si `model` no está en `aiSettings.allowedModels`
 - MUST retornar `{ valid: true }` si `model` está en `aiSettings.allowedModels`
+- Con `restrictModels === true`: MUST retornar `{ valid: false }` si `model` no está en `aiSettings.allowedModels`
+- Con `restrictModels === false`: MUST retornar `{ valid: true }` si `model` cumple el formato `gemini-` + segmentos alfanuméricos separados por un solo `.` o `-`, aunque no esté en `allowedModels`
+- Con `restrictModels === false`: MUST retornar `{ valid: false }` si `model` no cumple ese formato
+- Con `restrictModels === false`: MUST retornar `{ valid: false }` si `model.length > MAX_MODEL_LENGTH`
+
+**Invariantes de seguridad:**
+- `[SENTINEL]` Sin allowlist, el ID sigue siendo input no confiable que termina en la URL de la petición a Gemini. El formato (`GEMINI_MODEL_ID_REGEX`) y `MAX_MODEL_LENGTH` previenen path traversal, inyección en la URL (`/`, `..`, `?`, `#`, `%`, `:`) y payloads masivos.
 
 <!-- GAP: `validateModel("")` retorna `{ valid: true }` porque `!""` es truthy. String vacío podría considerarse inválido. Comportamiento actual documentado, decisión de mantenerlo queda pendiente. -->
 
@@ -145,8 +152,13 @@ interface Portfolio {
 | MUST rechazar key > 100 chars | `src/lib/validation.test.ts` | `"should reject keys longer than 100 chars"` | COVERED |
 | MUST rechazar key con caracteres especiales | `src/lib/validation.test.ts` | `"should reject keys with special characters"` | COVERED |
 | MUST aceptar key válida | `src/lib/validation.test.ts` | `"should accept a valid API key"` | COVERED |
-| MUST retornar valid:true para model undefined/null | `src/lib/validation.test.ts` | `"should return valid when model is absent"` | COVERED |
-| MUST rechazar model fuera de allowedModels | `src/lib/validation.test.ts` | `"should reject models not in allowedModels"` | COVERED |
+| MUST retornar valid:true para model undefined/null | `src/lib/validation.test.ts` | `"should return valid when model is absent (undefined, null)"` | COVERED |
+| MUST rechazar model truthy que no es string | `src/lib/validation.test.ts` | `"should return false for non-string truthy model"` | COVERED |
+| MUST aceptar model en allowedModels | `src/lib/validation.test.ts` | `"should accept a model in allowedModels"` | COVERED |
+| MUST rechazar model fuera de allowedModels (`restrictModels: true`) | `src/lib/validation.test.ts` | `"should reject models not in allowedModels when restrictModels is true"` | COVERED |
+| MUST aceptar model bien formado fuera de allowedModels (`restrictModels: false`) | `src/lib/validation.test.ts` | `"should accept well-formed Gemini models outside allowedModels when restrictModels is false"` | COVERED |
+| MUST rechazar model mal formado (`restrictModels: false`) | `src/lib/validation.test.ts` | `"should reject malformed model IDs when restrictModels is false"` | COVERED |
+| MUST rechazar model > MAX_MODEL_LENGTH (`restrictModels: false`) | `src/lib/validation.test.ts` | `"should reject model IDs exceeding MAX_MODEL_LENGTH when restrictModels is false"` | COVERED |
 | MUST rechazar fecha con overflow | `src/lib/validation.test.ts` | `"should reject date overflow like 2023-02-30"` | COVERED |
 | MUST rechazar formato inválido | `src/lib/validation.test.ts` | `"should reject invalid date formats"` | COVERED |
 | MUST usar UTC para comparación | `src/lib/validation.test.ts` | `"should use UTC for date comparison"` | COVERED |
@@ -167,3 +179,4 @@ interface Portfolio {
 |-------|--------|
 | 2026-04-14 | Spec inicial creada |
 | 2026-10-03 | Nueva `validatePortfolioName`, reutilizada por `validatePortfolio` (mismos mensajes de error) |
+| 2026-12-14 | `validateModel` respeta `aiSettings.restrictModels`: con `false` acepta cualquier ID de Gemini con formato seguro (nuevo `MAX_MODEL_LENGTH` e invariante `[SENTINEL]`) |

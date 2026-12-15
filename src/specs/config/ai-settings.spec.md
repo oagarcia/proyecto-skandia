@@ -2,12 +2,12 @@
 
 **Archivo:** `src/config/ai-settings.ts`
 **Creada:** 2026-04-14
-**Última revisión:** 2026-04-14
+**Última revisión:** 2026-12-14
 **Estado:** ACTIVE
 
 ## Propósito
 
-Configura qué modelos de Google Gemini están disponibles en la aplicación y cuál es el modelo por defecto. Centraliza la lista de modelos permitidos para que `validateModel` pueda validar las selecciones del usuario.
+Configura qué modelos de Google Gemini están disponibles en la aplicación y cuál es el modelo por defecto. Es la fuente única de la restricción de modelos, compartida por la UI y por `validateModel` en el servidor.
 
 ---
 
@@ -20,6 +20,9 @@ const aiSettings = {
     defaultModel: string,
 }
 ```
+
+- `restrictModels: true` — solo se aceptan modelos de `allowedModels`, tanto en el dropdown como en `/api/analyze`.
+- `restrictModels: false` — el dropdown habilita todos los modelos que retorna `/api/models`, y el servidor acepta cualquier ID de Gemini con formato seguro (ver [validation.spec.md](../lib/validation.spec.md)).
 
 ## Invariantes
 
@@ -35,3 +38,12 @@ const aiSettings = {
 |-------|-----------------|-----------------|--------|
 | MUST defaultModel en allowedModels cuando restrictModels:true | `src/config/ai-settings.test.ts` | `"defaultModel must be in allowedModels when restrictModels is true"` | COVERED |
 | SHOULD allowedModels no vacío | `src/config/ai-settings.test.ts` | `"allowedModels must not be empty"` | COVERED |
+
+---
+
+## Historial de cambios
+
+| Fecha | Cambio |
+|-------|--------|
+| 2026-04-14 | Spec inicial creada |
+| 2026-12-14 | `restrictModels` ahora aplica también en el servidor (`validateModel`), no solo en el dropdown |

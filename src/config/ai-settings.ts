@@ -1,5 +1,6 @@
 export const aiSettings = {
-    // Set to true to restrict which models can be selected in the dropdown
+    // Set to true to only accept models from allowedModels, both in the dropdown and in /api/analyze.
+    // When false, any well-formed Gemini model ID is accepted (see validateModel).
     restrictModels: false,
 
     // List of models that are allowed to be selected when restrictModels is true
