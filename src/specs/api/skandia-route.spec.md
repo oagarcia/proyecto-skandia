@@ -2,7 +2,7 @@
 
 **Archivo:** `src/app/api/skandia/route.ts`
 **Creada:** 2026-04-14
-**Última revisión:** 2026-04-14
+**Última revisión:** 2026-12-15
 **Estado:** ACTIVE
 
 ## Propósito
@@ -33,10 +33,10 @@ Endpoint que hace scraping del portal de Skandia Colombia para extraer las renta
 
 | Status | Condición | Body |
 |--------|-----------|------|
-| 200 | Éxito | `{ success: true, portfolios: Portfolio[] }` |
+| 200 | Éxito | `{ success: true, data: Portfolio[] }` |
+| 200 | Error de scraping (datos ficticios de respaldo) | `{ success: true, isMock: true, data: Portfolio[] }` |
 | 400 | Fecha inválida o from > to | `{ success: false, error: string }` |
 | 429 | Rate limit | `{ success: false, error: "Too many requests..." }` |
-| 500 | Error de scraping | `{ success: false, error: string }` |
 
 **Scraping:**
 - MUST navegar a `https://portal.skandia.com.co/om.rentabilidades.pl/oldmutual`
@@ -53,7 +53,11 @@ Endpoint que hace scraping del portal de Skandia Colombia para extraer las renta
 - `type` — tipo (RV, RF, IA, etc.)
 - `risk` — perfil de riesgo (Conservador, Moderado, Agresivo)
 - `value` — valor del portafolio
+- `unitValue` — valor de unidad (`LastClose`), número; `0` si no está publicado
 - `returns.daily`, `returns.monthly`, `returns.sixMonths`, `returns.yearly` — rentabilidades
+
+**Respaldo ante fallos:**
+- MUST incluir `isMock: true` cuando los datos son ficticios. Los consumidores MUST NOT dar recomendaciones basadas en ellos (ver `HarvestPanel`)
 
 **Invariantes de seguridad:**
 - `[SENTINEL]` Rate limit de 20 req/min por IP para proteger contra abuso del scraping costoso
@@ -68,3 +72,13 @@ Endpoint que hace scraping del portal de Skandia Colombia para extraer las renta
 | `isValidDate` | COVERED (via validation.test.ts) |
 | `checkRateLimit` / `getClientIp` | COVERED (via rate-limit.test.ts) |
 | Scraping de portal Skandia | MISSING (requiere integración) |
+| `isMock` en el respaldo | MISSING (requiere integración) |
+
+---
+
+## Historial de cambios
+
+| Fecha | Cambio |
+|-------|--------|
+| 2026-04-14 | Spec inicial creada |
+| 2026-12-15 | Se agregan `unitValue` e `isMock`; se corrige la respuesta documentada (`data`, y 200 con datos de respaldo en vez de 500) |

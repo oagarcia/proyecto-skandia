@@ -6,6 +6,7 @@ import { TrendingUp, RefreshCw, X, BrainCircuit, AlertTriangle, CheckCircle, Fil
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import ReactMarkdown from 'react-markdown';
+import HarvestPanel from '@/components/HarvestPanel';
 import { aiSettings } from '@/config/ai-settings';
 import { buildPortfolioPdfEndpointUrl, getPdfFileName } from '@/lib/portfolio-pdf-link';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
@@ -62,6 +63,7 @@ interface Portfolio {
   name: string;
   type: string;
   value: string;
+  unitValue: number;
   risk: 'Conservador' | 'Moderado' | 'Agresivo' | 'Unknown';
   category?: string;
   returns: {
@@ -942,6 +944,7 @@ const FilterTabs = ({ items, selected, onToggle, label }: { items: string[], sel
 
 export default function Home() {
   const [portfolios, setPortfolios] = useState<Portfolio[]>([]);
+  const [isMock, setIsMock] = useState(false);
   const [loading, setLoading] = useState(true);
   const [filterCategory, setFilterCategory] = useState<string[]>(['Portafolios Abiertos']);
   const [rankedFilterCategory, setRankedFilterCategory] = useState<string[]>(['Portafolios Abiertos']);
@@ -961,6 +964,7 @@ export default function Home() {
       const json = await res.json();
       if (json.success) {
         setPortfolios(json.data);
+        setIsMock(json.isMock === true);
       } else {
         setError('No se pudo cargar la información. Intente nuevamente.');
       }
@@ -1056,6 +1060,7 @@ export default function Home() {
           </button>
         </header>
 
+        <HarvestPanel funds={portfolios} isLoading={loading} isMock={isMock} />
 
         {/* Ranking Section */}
         {!loading && (
