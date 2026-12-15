@@ -117,6 +117,7 @@ export async function GET(request: Request) {
                     name: port.LongName || '',
                     type: port.Clasification || 'Unknown',
                     value: port.FundValueForExcel || '0',
+                    unitValue: Number(port.LastClose) || 0,
                     risk: riskMap[port.ProfileRisk] || 'Unknown',
                     returns: {
                         daily: formatReturn(port.UnitValueDay1),
@@ -149,6 +150,7 @@ export async function GET(request: Request) {
                 name: 'Skandia Efectivo',
                 type: 'Corto Plazo',
                 value: '1.245.678',
+                unitValue: 0,
                 risk: 'Conservador',
                 returns: {
                     daily: '0.03%',
@@ -163,6 +165,7 @@ export async function GET(request: Request) {
                 name: 'Skandia Largo Plazo',
                 type: 'Largo Plazo',
                 value: '9.876.543',
+                unitValue: 0,
                 risk: 'Agresivo',
                 returns: {
                     daily: '0.15%',
@@ -177,6 +180,7 @@ export async function GET(request: Request) {
                 name: 'Skandia Acciones Colombia',
                 type: 'Renta Variable',
                 value: '8.912.450',
+                unitValue: 0,
                 risk: 'Agresivo',
                 returns: {
                     daily: '-0.45%',
@@ -191,6 +195,7 @@ export async function GET(request: Request) {
                 name: 'Skandia Conservador',
                 type: 'Renta Fija',
                 value: '3.278.912',
+                unitValue: 0,
                 risk: 'Conservador',
                 returns: {
                     daily: '0.02%',
@@ -200,7 +205,8 @@ export async function GET(request: Request) {
                 }
             }
         ];
-        return NextResponse.json({ success: true, data: MOCK_PORTFOLIOS });
+        // isMock lets the UI avoid giving recommendations based on made-up data.
+        return NextResponse.json({ success: true, isMock: true, data: MOCK_PORTFOLIOS });
     }
 }
 

@@ -18,6 +18,11 @@ Estado de cobertura de Specification-Driven Development en el proyecto Skandia I
 | `news-scraper.ts` | [news-scraper.spec.md](lib/news-scraper.spec.md) | ACTIVE | `news-scraper.test.ts` | parcial |
 | `pdf-scraper.ts` | [pdf-scraper.spec.md](lib/pdf-scraper.spec.md) | ACTIVE | `pdf-scraper.test.ts` | 100% |
 | `portfolio-pdf-link.ts` | [portfolio-pdf-link.spec.md](lib/portfolio-pdf-link.spec.md) | ACTIVE | `portfolio-pdf-link.test.ts` | 100% |
+| `holdings.ts` | [holdings.spec.md](lib/holdings.spec.md) | ACTIVE | `holdings.test.ts` | 100% |
+| `auth.ts` | [auth.spec.md](lib/auth.spec.md) | ACTIVE | `auth.test.ts` | 100% |
+| `harvest-crypto.ts` | [harvest-crypto.spec.md](lib/harvest-crypto.spec.md) | ACTIVE | `harvest-crypto.test.ts` | 100% |
+| `harvest-store.ts` | [harvest-store.spec.md](lib/harvest-store.spec.md) | ACTIVE | *(requiere Postgres)* | N/A |
+| `harvest.ts` | [harvest.spec.md](lib/harvest.spec.md) | ACTIVE | `harvest.test.ts` | 100% |
 | `yahoo-finance.ts` | [yahoo-finance.spec.md](lib/yahoo-finance.spec.md) | ACTIVE | `tests/test-ssrf.test.ts` | parcial |
 
 ## API Routes (`src/app/api/`)
@@ -27,6 +32,7 @@ Estado de cobertura de Specification-Driven Development en el proyecto Skandia I
 | `api/analyze/route.ts` | [analyze-route.spec.md](api/analyze-route.spec.md) | ACTIVE | *(requiere Next.js runtime)* |
 | `api/skandia/route.ts` | [skandia-route.spec.md](api/skandia-route.spec.md) | ACTIVE | *(requiere Next.js runtime)* |
 | `api/models/route.ts` | [models-route.spec.md](api/models-route.spec.md) | ACTIVE | *(requiere Next.js runtime)* |
+| `api/harvest/route.ts` | [harvest-route.spec.md](api/harvest-route.spec.md) | ACTIVE | `route.test.ts` |
 | `api/portfolio-pdf/route.ts` | [portfolio-pdf-route.spec.md](api/portfolio-pdf-route.spec.md) | ACTIVE | `route.test.ts` |
 
 ## Configuración (`src/config/`)
@@ -34,6 +40,7 @@ Estado de cobertura de Specification-Driven Development en el proyecto Skandia I
 | Módulo | Spec | Estado spec | Tests |
 |--------|------|-------------|-------|
 | `ai-settings.ts` | [ai-settings.spec.md](config/ai-settings.spec.md) | ACTIVE | `ai-settings.test.ts` |
+| `harvest-settings.ts` | [harvest-settings.spec.md](config/harvest-settings.spec.md) | ACTIVE | `harvest.test.ts` |
 | `yahoo-finance-settings.ts` | [yahoo-finance-settings.spec.md](config/yahoo-finance-settings.spec.md) | ACTIVE | *(sin unit tests)* |
 
 ---

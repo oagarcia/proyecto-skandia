@@ -101,6 +101,18 @@ Abre [http://localhost:3000](http://localhost:3000) en tu navegador.
 
 Para utilizar las funciones de **Análisis AI**, ingresa tu **Google Gemini API Key** directamente en la interfaz cuando se requiera en el modal de análisis. La clave se almacena de forma segura en `localStorage` de tu navegador.
 
+### 4. Panel "Asegurar ganancias" (opcional)
+
+Avisa cuándo conviene pasar ganancias de renta variable a FPV Strategist Liquidez Col. Guarda tu cartera cifrada en Postgres y solo deja entrar a un correo de Google.
+
+1. **Base de datos:** en tu proyecto de Vercel, entra a *Storage*, crea una base **Neon** y conéctala. Eso agrega `DATABASE_URL`. La tabla se crea sola.
+2. **Google:** en [Google Cloud Console](https://console.cloud.google.com/apis/credentials) configura la pantalla de consentimiento y crea un *ID de cliente de OAuth* de tipo *Aplicación web*, con estas URI de redireccionamiento:
+   - `https://TU-DOMINIO/api/auth/callback/google`
+   - `http://localhost:3000/api/auth/callback/google` (con `pnpm dev-https`, usa `https://`)
+3. **Variables:** agrega en Vercel las de [`.env.example`](.env.example), excepto `NEXTAUTH_URL`, y vuelve a desplegar. En local, cópialas a `.env.local`.
+
+El login no funciona en los despliegues *preview*, porque su dirección no está registrada en Google. Guarda una copia de `HARVEST_ENCRYPTION_KEY` en un gestor de contraseñas: sin ella, los datos guardados no se pueden leer.
+
 ---
 
 ## 🧪 Pruebas y Linting
