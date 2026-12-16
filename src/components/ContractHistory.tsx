@@ -10,7 +10,7 @@ import {
 import { addDays } from '@/lib/harvest';
 import { getColombiaDate } from '@/lib/harvest-alerts';
 import { getExportRanges, toCsv } from '@/lib/history-export';
-import { formatDate, percent, pesos } from './format';
+import { formatDate, percent, pesos, TOTAL_TITLE } from './format';
 
 const ranges = [
   { days: 30, label: '30 días' },
@@ -71,7 +71,7 @@ const SummaryTiles = ({ rows }: { rows: DayRow[] }) => {
   const compare = (current: { total: number; isComplete: boolean }, initial?: { total: number; isComplete: boolean }) =>
     (rows.length > 1 && initial?.isComplete && current.isComplete ? current.total - initial.total : null);
   const tiles = [
-    { id: 'total', label: 'Gran total', current: last.summary, initial: first.summary },
+    { id: 'total', label: TOTAL_TITLE, current: last.summary, initial: first.summary },
     ...last.summary.contracts.map(contract => ({
       id: contract.id, label: contract.alias, current: contract, initial: first.summary.contracts.find(other => other.id === contract.id),
     })),
