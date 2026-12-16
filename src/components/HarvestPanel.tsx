@@ -16,7 +16,7 @@ import {
   type CatalogFund, type Contract, type Holding, type ParseResult,
 } from '@/lib/holdings';
 import ContractHistory from './ContractHistory';
-import { decimal, formatDate, percent, pesos } from './format';
+import { decimal, formatDate, percent, pesos, TOTAL_TITLE } from './format';
 import NotificationSettings from './NotificationSettings';
 import { useHarvestStore } from './useHarvestStore';
 
@@ -473,6 +473,7 @@ export default function HarvestPanel({ funds, isLoading, isMock }: {
     }).sort((a, b) => b.evaluation.balance - a.evaluation.balance),
   }));
   const allItems = evaluated.flatMap(({ items }) => items);
+  const grandTotal = allItems.reduce((sum, item) => sum + item.evaluation.balance, 0);
   const alertCount = allItems.filter(item => item.evaluation.status === 'alert').length;
   const isEvaluating = allItems.some(item => item.fund?.type === 'RV' && item.isLoading);
   const hasMissingData = allItems.some(item => !item.isLoading && item.evaluation.status === 'no-data');
@@ -643,6 +644,13 @@ export default function HarvestPanel({ funds, isLoading, isMock }: {
                     {!isEvaluating && hasMissingData && ' Algunos fondos no tienen datos suficientes y no se evaluaron.'}
                     {dataDate && <span className="text-slate-500"> Rentabilidades al {formatDate(dataDate)}.</span>}
                   </p>
+                  <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-5">
+                    <h3 className="text-sm text-slate-300">{TOTAL_TITLE}</h3>
+                    <p className="text-3xl sm:text-4xl font-bold mt-1">{pesos.format(grandTotal)}</p>
+                    {allItems.some(item => !item.fund) && (
+                      <p className="text-xs text-yellow-400 mt-1">Total incompleto: falta el valor de algún fondo.</p>
+                    )}
+                  </div>
                   {evaluated.map(({ contract, items }) => (
                     <ContractCard
                       key={contract.id}
