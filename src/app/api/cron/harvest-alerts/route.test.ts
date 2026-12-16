@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('@/lib/harvest-store', () => ({ loadState: vi.fn(), loadNotice: vi.fn(), saveNotice: vi.fn() }));
+vi.mock('@/lib/history-storage', () => ({ recordMorning: vi.fn() }));
 vi.mock('@/lib/notifications', () => ({ sendPush: vi.fn(), sendEmail: vi.fn() }));
 vi.mock('@/lib/skandia-funds', () => ({ fetchFunds: vi.fn(), fetchSeries: vi.fn() }));
 
@@ -12,6 +13,7 @@ import { addDays } from '@/lib/harvest';
 import { getColombiaDate } from '@/lib/harvest-alerts';
 import { decryptJson, encryptJson } from '@/lib/harvest-crypto';
 import { loadNotice, loadState, saveNotice } from '@/lib/harvest-store';
+import { recordMorning } from '@/lib/history-storage';
 import { sendEmail, sendPush } from '@/lib/notifications';
 import { fetchFunds, fetchSeries } from '@/lib/skandia-funds';
 
@@ -41,6 +43,7 @@ beforeEach(() => {
     vi.mocked(fetchSeries).mockResolvedValue(Array.from({ length: 60 }, (_, index) => ({
         date: addDays(today, index - 59), value: index === 59 ? 1060 : 1000,
     })));
+    vi.mocked(recordMorning).mockResolvedValue();
     vi.mocked(sendPush).mockResolvedValue('sent');
     vi.mocked(sendEmail).mockResolvedValue('sent');
 });
@@ -83,6 +86,22 @@ describe('/api/cron/harvest-alerts', () => {
         expect((await run()).status).toBe(200);
         expect(sendPush).toHaveBeenCalledTimes(1);
         expect(sendEmail).toHaveBeenCalledTimes(2);
+    });
+
+    it('should save the record of the day even if the alerts fail', async () => {
+        vi.mocked(fetchSeries).mockResolvedValueOnce([]);
+        expect((await run()).status).toBe(500);
+        expect(recordMorning).toHaveBeenCalledWith(
+            OWNER, [expect.objectContaining({ id: 'c1' })], [expect.objectContaining({ id: 'TEST01' })],
+        );
+    });
+
+    it('should send the alerts even if the record fails', async () => {
+        vi.mocked(recordMorning).mockRejectedValueOnce(new Error('sin base'));
+        const res = await run();
+        expect(res.status).toBe(500);
+        expect((await res.json()).history).toBe('failed');
+        expect(sendPush).toHaveBeenCalledTimes(1);
     });
 
     it('should fail when there is no data to evaluate', async () => {

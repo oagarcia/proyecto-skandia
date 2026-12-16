@@ -6,17 +6,25 @@ vi.mock('@/lib/auth', () => ({ getAuthorizedEmail: vi.fn() }));
 vi.mock('@/lib/harvest-store', () => ({ loadState: vi.fn(), saveState: vi.fn(), deleteState: vi.fn() }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimit: vi.fn(), getClientIp: vi.fn(() => '127.0.0.1') }));
 
+vi.mock('@/lib/history-storage', () => ({ recordChange: vi.fn() }));
+vi.mock('@/lib/skandia-funds', () => ({ fetchFunds: vi.fn() }));
+
 import { DELETE, GET, PUT } from './route';
 import { defaultHarvestSettings } from '@/config/harvest-settings';
 import { getAuthorizedEmail } from '@/lib/auth';
 import { MAX_BODY_LENGTH } from '@/lib/harvest-api';
 import { deleteState, loadState, saveState } from '@/lib/harvest-store';
+import { encryptJson } from '@/lib/harvest-crypto';
+import { recordChange } from '@/lib/history-storage';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { fetchFunds } from '@/lib/skandia-funds';
 
 const OWNER = 'owner@example.com';
 const URL_ = 'http://localhost/api/harvest';
 const contracts = [{ id: 'c1', alias: 'Contrato 1', holdings: [{ fundId: 'TEST01', units: 98765.4321 }] }];
 const valid = { contracts, settings: { ...defaultHarvestSettings, minGainPct: 7 }, revision: null as string | null };
+
+const funds = [{ id: 'TEST01', name: 'Fondo Uno', type: 'RV', unitValue: 100 }];
 
 const get = () => GET(new Request(URL_));
 const del = () => DELETE(new Request(URL_, { method: 'DELETE' }));
@@ -33,6 +41,8 @@ beforeEach(() => {
     vi.mocked(getAuthorizedEmail).mockResolvedValue(OWNER);
     vi.mocked(saveState).mockResolvedValue('rev-1');
     vi.mocked(loadState).mockResolvedValue(null);
+    vi.mocked(recordChange).mockResolvedValue();
+    vi.mocked(fetchFunds).mockResolvedValue(funds);
 });
 afterEach(() => {
     vi.unstubAllEnvs();
@@ -74,7 +84,7 @@ describe('/api/harvest', () => {
 
         // An owner in the body must be ignored
         const res = await put({ ...valid, owner: 'other@example.com' });
-        expect(await res.json()).toEqual({ success: true, revision: 'rev-1' });
+        expect(await res.json()).toEqual({ success: true, revision: 'rev-1', history: 'updated' });
         const [owner, payload, revision] = vi.mocked(saveState).mock.calls[0];
         expect(owner).toBe(OWNER);
         expect(revision).toBeNull();
@@ -86,6 +96,31 @@ describe('/api/harvest', () => {
         expect(await read.json()).toEqual({
             success: true, revision: 'rev-1', data: { contracts, settings: valid.settings },
         });
+    });
+
+    it('should update the history only when units change', async () => {
+        const stored = [{ ...contracts[0], holdings: [{ fundId: 'TEST01', units: 5 }] }];
+        vi.mocked(loadState).mockResolvedValue({ payload: encryptJson({ contracts: stored }, OWNER), revision: 'rev-0' });
+        await put(valid);
+        expect(recordChange).toHaveBeenCalledWith(OWNER, stored, contracts, funds);
+
+        vi.mocked(loadState).mockResolvedValue({ payload: encryptJson({ contracts }, OWNER), revision: 'rev-0' });
+        const snoozed = [{ ...contracts[0], holdings: [{ ...contracts[0].holdings[0], snoozedUntil: '2026-03-10' }] }];
+        expect((await (await put({ ...valid, contracts: snoozed })).json()).history).toBe('unchanged');
+        vi.mocked(saveState).mockResolvedValue(null);
+        await put({ ...valid, contracts: stored });
+        expect(recordChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('should save even if the history cannot be updated', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => { });
+        vi.mocked(fetchFunds).mockRejectedValueOnce(new Error('portal caído'));
+        const res = await put(valid);
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ success: true, revision: 'rev-1', history: 'failed' });
+        vi.mocked(loadState).mockResolvedValue({ payload: 'v1.x.y', revision: 'rev-0' });
+        expect((await (await put(valid)).json()).history).toBe('failed');
+        expect(recordChange).not.toHaveBeenCalled();
     });
 
     it('should reject invalid or oversized bodies', async () => {

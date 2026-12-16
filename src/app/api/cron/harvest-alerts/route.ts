@@ -6,7 +6,8 @@ import { buildMessage, findAlerts, getColombiaDate, selectPending } from '@/lib/
 import type { HarvestNotice, HarvestState } from '@/lib/harvest-api';
 import { decryptJson, encryptJson } from '@/lib/harvest-crypto';
 import { loadNotice, loadState, saveNotice } from '@/lib/harvest-store';
-import { parseStoredContracts } from '@/lib/holdings';
+import { recordMorning } from '@/lib/history-storage';
+import { parseStoredContracts, type CatalogFund } from '@/lib/holdings';
 import { sendEmail, sendPush } from '@/lib/notifications';
 import { fetchFunds, fetchSeries } from '@/lib/skandia-funds';
 
@@ -32,11 +33,20 @@ async function loadPortfolio(owner: string): Promise<HarvestState | null> {
     return contracts.length > 0 ? { contracts, settings: parseHarvestSettings(value.settings) } : null;
 }
 
-async function checkAlerts(owner: string) {
+async function runDailyCheck(owner: string) {
     const state = await loadPortfolio(owner);
-    if (!state) return { alerts: 0, push: 'off', email: 'off' };
+    if (!state) return { history: 'off', alerts: 0, push: 'off', email: 'off' };
 
     const funds = await fetchFunds();
+    // Runs first and on its own: neither the history nor the alerts may stop the other
+    const history = await recordMorning(owner, state.contracts, funds).then(() => 'ok', error => {
+        console.error('[Harvest Cron] History not saved:', error instanceof Error ? error.message : 'unknown');
+        return 'failed';
+    });
+    return { history, ...await checkAlerts(owner, state, funds) };
+}
+
+async function checkAlerts(owner: string, state: HarvestState, funds: CatalogFund[]) {
     const equityIds = new Set(funds.filter(fund => fund.type === 'RV').map(fund => fund.id));
     const heldIds = [...new Set(state.contracts.flatMap(contract => contract.holdings.map(holding => holding.fundId)))]
         .filter(fundId => equityIds.has(fundId));
@@ -71,9 +81,9 @@ export async function GET(request: Request) {
     try {
         const owner = getOwnerEmail();
         if (!owner) throw new Error('HARVEST_ALLOWED_EMAIL is missing');
-        const result = await checkAlerts(owner);
+        const result = await runDailyCheck(owner);
         console.log('[Harvest Cron]', JSON.stringify(result));
-        const success = result.push !== 'failed' && result.email !== 'failed';
+        const success = ![result.history, result.push, result.email].includes('failed');
         return NextResponse.json({ success, ...result }, { status: success ? 200 : 500 });
     } catch (error) {
         console.error('[Harvest Cron] Error:', error instanceof Error ? error.message : 'unknown');

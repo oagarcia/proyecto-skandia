@@ -2,7 +2,7 @@
 
 **Archivo:** `src/app/api/harvest/route.ts`
 **Creada:** 2026-12-15
-**Última revisión:** 2026-12-15
+**Última revisión:** 2026-12-16
 **Estado:** ACTIVE
 
 ## Propósito
@@ -16,8 +16,8 @@ Leer, guardar y borrar la cartera y los umbrales del usuario autorizado, para ve
 | Método | Body | Éxito (200) |
 |--------|------|-------------|
 | `GET` | — | `{ success, data: { contracts, settings } \| null, revision: string \| null }` |
-| `PUT` | `{ contracts, settings, revision: string \| null }` | `{ success, revision }` |
-| `DELETE` | — | `{ success }`. Borra también los dispositivos y los avisos |
+| `PUT` | `{ contracts, settings, revision: string \| null }` | `{ success, revision, history: 'updated' \| 'unchanged' \| 'failed' }` |
+| `DELETE` | — | `{ success }`. Borra también los dispositivos, los avisos y el historial |
 
 **Validaciones (en orden) y errores:** `{ success: false, code, error }`
 
@@ -31,6 +31,8 @@ Leer, guardar y borrar la cartera y los umbrales del usuario autorizado, para ve
 
 - MUST rechazar la cartera completa si algún contrato o fondo es inválido; nunca guarda una versión recortada
 - MUST guardar el contenido cifrado
+- `PUT` MUST actualizar el [historial](../lib/history-storage.spec.md) de hoy si cambiaron las unidades, y solo entonces
+- `PUT` MUST guardar la cartera aunque falle el historial; espera al portal 5 s como máximo
 
 **Invariantes de seguridad:**
 - `[SENTINEL]` El dueño de los datos sale siempre de la sesión, nunca del body ni de la URL.
@@ -52,6 +54,8 @@ Leer, guardar y borrar la cartera y los umbrales del usuario autorizado, para ve
 | Datos ilegibles | `src/app/api/harvest/route.test.ts` | `"should report unreadable data"` | COVERED |
 | Borrado | `src/app/api/harvest/route.test.ts` | `"should delete the data of the session owner"` | COVERED |
 | MUST NOT filtrar datos en errores ni logs | `src/app/api/harvest/route.test.ts` | `"should hide internal errors"` | COVERED |
+| MUST historial solo si cambian las unidades | `src/app/api/harvest/route.test.ts` | `"should update the history only when units change"` | COVERED |
+| MUST guardar aunque falle el historial | `src/app/api/harvest/route.test.ts` | `"should save even if the history cannot be updated"` | COVERED |
 | Rate limit | `src/app/api/harvest/route.test.ts` | `"should return 429 when rate limited"` | COVERED |
 
 ---
@@ -62,3 +66,4 @@ Leer, guardar y borrar la cartera y los umbrales del usuario autorizado, para ve
 |-------|--------|
 | 2026-12-15 | Spec inicial creada |
 | 2026-12-15 | Las validaciones comunes pasan a `src/lib/harvest-guard.ts` (`withOwner`), compartidas con `/api/harvest/notifications` |
+| 2026-12-16 | `PUT` actualiza el historial de contratos |

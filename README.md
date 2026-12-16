@@ -105,7 +105,7 @@ Para utilizar las funciones de **Análisis AI**, ingresa tu **Google Gemini API 
 
 Avisa cuándo conviene pasar ganancias de renta variable a FPV Strategist Liquidez Col. Guarda tu cartera cifrada en Postgres y solo deja entrar a un correo de Google.
 
-1. **Base de datos:** en tu proyecto de Vercel, entra a *Storage*, crea una base **Neon** y conéctala. Eso agrega `DATABASE_URL`. La tabla se crea sola.
+1. **Base de datos:** en tu proyecto de Vercel, entra a *Storage*, crea una base **Neon** y conéctala. Eso agrega `DATABASE_URL`. Las tablas se crean solas.
 2. **Google:** en [Google Cloud Console](https://console.cloud.google.com/apis/credentials) configura la pantalla de consentimiento y crea un *ID de cliente de OAuth* de tipo *Aplicación web*, con estas URI de redireccionamiento:
    - `https://TU-DOMINIO/api/auth/callback/google`
    - `http://localhost:3000/api/auth/callback/google` (con `pnpm dev-https`, usa `https://`)
@@ -115,7 +115,9 @@ Avisa cuándo conviene pasar ganancias de renta variable a FPV Strategist Liquid
    - **Notificaciones:** crea las claves con `npx web-push generate-vapid-keys` y actívalas en cada dispositivo desde el panel. En iPhone, primero agrega la app a la pantalla de inicio desde Safari.
    - **Correo:** crea una cuenta en [Resend](https://resend.com) con el mismo correo de `HARVEST_ALLOWED_EMAIL` y guarda la clave en `RESEND_API_KEY`.
 
-El login no funciona en los despliegues *preview*, porque su dirección no está registrada en Google. Guarda una copia de `HARVEST_ENCRYPTION_KEY` en un gestor de contraseñas: sin ella, los datos guardados no se pueden leer.
+5. **Historial de contratos:** esa misma revisión guarda cada día las unidades, el valor y el total de cada contrato. Los traslados aparecen el día en que los registras en la app, con los saldos de antes y después. Usa «Descargar historial» de vez en cuando: es la única copia que se puede leer sin la clave de cifrado.
+
+El login no funciona en los despliegues *preview*, porque su dirección no está registrada en Google. Guarda una copia de `HARVEST_ENCRYPTION_KEY` en un gestor de contraseñas: sin ella, los datos guardados no se pueden leer y el historial se pierde. Si la cambias por error, vuelve a poner la anterior; no borres los datos.
 
 ---
 
