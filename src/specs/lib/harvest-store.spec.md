@@ -2,12 +2,12 @@
 
 **Archivo:** `src/lib/harvest-store.ts`
 **Creada:** 2026-12-15
-**Última revisión:** 2026-12-15
+**Última revisión:** 2026-12-16
 **Estado:** ACTIVE
 
 ## Propósito
 
-Guardar en Postgres (Neon), cifrados, la cartera, los dispositivos con notificaciones y el registro de avisos.
+Guardar en Postgres (Neon), cifrados, la cartera, los dispositivos con notificaciones, el registro de avisos y el historial.
 
 ## Dependencias
 
@@ -38,6 +38,13 @@ CREATE TABLE IF NOT EXISTS harvest_notice (
   owner text PRIMARY KEY,
   payload text NOT NULL        -- avisos enviados y última revisión, cifrado
 )
+
+CREATE TABLE IF NOT EXISTS harvest_history (
+  owner text NOT NULL,
+  date text NOT NULL,          -- YYYY-MM-DD en Colombia
+  payload text NOT NULL,       -- registro del día, cifrado con dueño y fecha
+  PRIMARY KEY (owner, date)
+)
 ```
 
 Las tablas se crean solas en la primera consulta de cada instancia.
@@ -60,7 +67,7 @@ Las tablas se crean solas en la primera consulta de cada instancia.
 ### `deleteState(owner): Promise<void>`
 
 **Postcondiciones:**
-- MUST borrar la cartera, los dispositivos y el registro de avisos del usuario, todo en una transacción
+- MUST borrar la cartera, los dispositivos, el registro de avisos y el historial del usuario, todo en una transacción
 
 ### `listDevices(owner)`, `saveDevice(owner, id, payload)`, `deleteDevice(owner, id)`
 
@@ -72,6 +79,12 @@ Las tablas se crean solas en la primera consulta de cada instancia.
 
 Solo escribe la revisión diaria, así que no lleva control de revisión.
 
+### `loadDay(owner, date)`, `loadHistory(owner, from, to)`, `insertDay(owner, date, payload)`, `saveDay(owner, date, payload)`
+
+**Postcondiciones:**
+- MUST retornar el rango ordenado por fecha, con ambos extremos incluidos
+- `insertDay` MUST NOT modificar un registro existente; `saveDay` lo reemplaza
+
 **Invariantes de seguridad:**
 - `[SENTINEL]` Todos los valores van como parámetros de consulta, nunca concatenados (inyección SQL).
 - La revisión evita que un dispositivo con datos viejos sobrescriba los nuevos.
@@ -82,7 +95,7 @@ Solo escribe la revisión diaria, así que no lleva control de revisión.
 
 | Regla | Estado |
 |-------|--------|
-| MUST de todas las funciones | MISSING (requiere Postgres; verificado a mano con PGlite) |
+| MUST de todas las funciones | MISSING (requiere Postgres; verificado con PGlite en pruebas de navegador, no en la suite) |
 
 ---
 
@@ -92,3 +105,4 @@ Solo escribe la revisión diaria, así que no lleva control de revisión.
 |-------|--------|
 | 2026-12-15 | Spec inicial creada |
 | 2026-12-15 | Tablas de dispositivos y avisos; `deleteState` borra las tres |
+| 2026-12-16 | Tabla del historial, incluida en `deleteState` |

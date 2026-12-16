@@ -7,15 +7,15 @@ const FUND_ID_REGEX = /^[A-Z0-9_]{1,50}$/;
 
 // 🛡️ SENTINEL: Timeout prevents hanging requests (DoS); redirects are refused so the portal
 // cannot send this server to another host (SSRF).
-const request = (path: string) => fetch(`${PORTAL}${path}`, {
+const request = (path: string, timeoutMs = 15_000) => fetch(`${PORTAL}${path}`, {
   headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' },
   redirect: 'error',
   cache: 'no-store',
-  signal: AbortSignal.timeout(15000),
+  signal: AbortSignal.timeout(timeoutMs),
 });
 
-export async function fetchFunds(): Promise<CatalogFund[]> {
-  const response = await request('/om.rentabilidades.pl/oldmutual');
+export async function fetchFunds(timeoutMs?: number): Promise<CatalogFund[]> {
+  const response = await request('/om.rentabilidades.pl/oldmutual', timeoutMs);
   if (!response.ok) throw new Error(`Skandia catalog failed with status ${response.status}`);
 
   // Only the first category, same scope as /api/skandia

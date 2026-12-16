@@ -2,7 +2,7 @@
 
 **Archivo:** `src/lib/skandia-funds.ts`
 **Creada:** 2026-12-15
-**Última revisión:** 2026-12-15
+**Última revisión:** 2026-12-16
 **Estado:** ACTIVE
 
 ## Propósito
@@ -16,7 +16,7 @@ Leer fondos y series públicas de Skandia por HTTP, sin abrir un navegador, para
 
 ## API Pública
 
-### `fetchFunds(): Promise<CatalogFund[]>`
+### `fetchFunds(timeoutMs?): Promise<CatalogFund[]>`
 
 **Postcondiciones:**
 - MUST leer solo la primera categoría del catálogo, igual que `/api/skandia`
@@ -29,7 +29,7 @@ Leer fondos y series públicas de Skandia por HTTP, sin abrir un navegador, para
 
 **Invariantes de seguridad:**
 - `[SENTINEL]` `fundId` se valida antes de ponerlo en la URL, y las redirecciones se rechazan (SSRF).
-- `[SENTINEL]` Timeout de 15 s por petición (DoS).
+- `[SENTINEL]` Timeout de 15 s por petición (DoS); `fetchFunds` acepta uno menor.
 
 ---
 
@@ -49,3 +49,4 @@ Leer fondos y series públicas de Skandia por HTTP, sin abrir un navegador, para
 | Fecha | Cambio |
 |-------|--------|
 | 2026-12-15 | Spec inicial creada |
+| 2026-12-16 | Timeout configurable en `fetchFunds` |

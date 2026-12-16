@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { defaultHarvestSettings } from '@/config/harvest-settings';
 import { parseHarvestSettings } from '@/lib/harvest';
-import type { HarvestErrorCode, HarvestState } from '@/lib/harvest-api';
+import type { HarvestErrorCode, HarvestState, HistoryResult } from '@/lib/harvest-api';
 import { parseStoredContracts } from '@/lib/holdings';
 
 const ENDPOINT = '/api/harvest';
@@ -29,7 +29,7 @@ function readLegacy(): HarvestState | null {
   }
 }
 
-type Reply = { success: true; data?: HarvestState | null; revision?: string | null }
+type Reply = { success: true; data?: HarvestState | null; revision?: string | null; history?: HistoryResult }
   | { success: false; code?: HarvestErrorCode; error: string };
 
 async function request(method: 'GET' | 'PUT' | 'DELETE', body?: object): Promise<Reply> {
@@ -57,6 +57,7 @@ export function useHarvestStore() {
   const [snapshot, setSnapshot] = useState<Snapshot>({ status: 'loading', state: emptyState, revision: null });
   const [legacy, setLegacy] = useState<HarvestState | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [historyFailed, setHistoryFailed] = useState(false);
   // Discards the reply of a read that was overtaken by a newer read or a save
   const latestRequest = useRef(0);
 
@@ -94,6 +95,7 @@ export function useHarvestStore() {
       // Also invalidates reads that started while saving
       latestRequest.current = Math.max(latestRequest.current, requestId) + 1;
       setSnapshot({ status: 'ready', state, revision: reply.revision ?? null });
+      setHistoryFailed(reply.history === 'failed');
       return null;
     }
     if (reply.code === 'conflict') {
@@ -107,6 +109,8 @@ export function useHarvestStore() {
   return {
     status: snapshot.status,
     state: snapshot.state,
+    revision: snapshot.revision,
+    historyFailed,
     legacy,
     isSaving,
     reload,

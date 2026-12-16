@@ -26,6 +26,9 @@ Estado de cobertura de Specification-Driven Development en el proyecto Skandia I
 | `harvest-guard.ts` | [harvest-route.spec.md](api/harvest-route.spec.md) | ACTIVE | `api/harvest/route.test.ts` | 100% |
 | `harvest-alerts.ts` | [harvest-alerts.spec.md](lib/harvest-alerts.spec.md) | ACTIVE | `harvest-alerts.test.ts` | 100% |
 | `notifications.ts` | [notifications.spec.md](lib/notifications.spec.md) | ACTIVE | `notifications.test.ts` | 100% |
+| `contract-history.ts` | [contract-history.spec.md](lib/contract-history.spec.md) | ACTIVE | `contract-history.test.ts` | 100% |
+| `history-export.ts` | [history-export.spec.md](lib/history-export.spec.md) | ACTIVE | `history-export.test.ts` | 100% |
+| `history-storage.ts` | [history-storage.spec.md](lib/history-storage.spec.md) | ACTIVE | `history-storage.test.ts` | 100% |
 | `skandia-funds.ts` | [skandia-funds.spec.md](lib/skandia-funds.spec.md) | ACTIVE | `skandia-funds.test.ts` | 100% |
 | `yahoo-finance.ts` | [yahoo-finance.spec.md](lib/yahoo-finance.spec.md) | ACTIVE | `tests/test-ssrf.test.ts` | parcial |
 
@@ -38,6 +41,7 @@ Estado de cobertura de Specification-Driven Development en el proyecto Skandia I
 | `api/models/route.ts` | [models-route.spec.md](api/models-route.spec.md) | ACTIVE | *(requiere Next.js runtime)* |
 | `api/harvest/route.ts` | [harvest-route.spec.md](api/harvest-route.spec.md) | ACTIVE | `route.test.ts` |
 | `api/harvest/notifications/route.ts` | [harvest-notifications-route.spec.md](api/harvest-notifications-route.spec.md) | ACTIVE | `route.test.ts` |
+| `api/harvest/history/route.ts` | [harvest-history-route.spec.md](api/harvest-history-route.spec.md) | ACTIVE | `route.test.ts` |
 | `api/cron/harvest-alerts/route.ts` | [harvest-alerts-cron.spec.md](api/harvest-alerts-cron.spec.md) | ACTIVE | `route.test.ts` |
 | `api/portfolio-pdf/route.ts` | [portfolio-pdf-route.spec.md](api/portfolio-pdf-route.spec.md) | ACTIVE | `route.test.ts` |
 

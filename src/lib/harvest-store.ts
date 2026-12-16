@@ -30,6 +30,13 @@ async function connect() {
         owner text PRIMARY KEY,
         payload text NOT NULL
       )`,
+    sql`
+      CREATE TABLE IF NOT EXISTS harvest_history (
+        owner text NOT NULL,
+        date text NOT NULL,
+        payload text NOT NULL,
+        PRIMARY KEY (owner, date)
+      )`,
   ]).then(() => undefined);
   try {
     await tableReady;
@@ -66,6 +73,7 @@ export async function deleteState(owner: string): Promise<void> {
     sql`DELETE FROM harvest_state WHERE owner = ${owner}`,
     sql`DELETE FROM harvest_device WHERE owner = ${owner}`,
     sql`DELETE FROM harvest_notice WHERE owner = ${owner}`,
+    sql`DELETE FROM harvest_history WHERE owner = ${owner}`,
   ]);
 }
 
@@ -104,4 +112,34 @@ export async function saveNotice(owner: string, payload: string): Promise<void> 
   await sql`
     INSERT INTO harvest_notice (owner, payload) VALUES (${owner}, ${payload})
     ON CONFLICT (owner) DO UPDATE SET payload = ${payload}`;
+}
+
+export async function loadDay(owner: string, date: string): Promise<string | null> {
+  const sql = await connect();
+  const [row] = await sql`SELECT payload FROM harvest_history WHERE owner = ${owner} AND date = ${date}`;
+  return row?.payload ?? null;
+}
+
+/** Both dates are included */
+export async function loadHistory(owner: string, from: string, to: string): Promise<{ date: string; payload: string }[]> {
+  const sql = await connect();
+  const rows = await sql`
+    SELECT date, payload FROM harvest_history
+    WHERE owner = ${owner} AND date >= ${from} AND date <= ${to} ORDER BY date`;
+  return rows.map(({ date, payload }) => ({ date, payload }));
+}
+
+/** Does nothing when the day already has a record */
+export async function insertDay(owner: string, date: string, payload: string): Promise<void> {
+  const sql = await connect();
+  await sql`
+    INSERT INTO harvest_history (owner, date, payload) VALUES (${owner}, ${date}, ${payload})
+    ON CONFLICT (owner, date) DO NOTHING`;
+}
+
+export async function saveDay(owner: string, date: string, payload: string): Promise<void> {
+  const sql = await connect();
+  await sql`
+    INSERT INTO harvest_history (owner, date, payload) VALUES (${owner}, ${date}, ${payload})
+    ON CONFLICT (owner, date) DO UPDATE SET payload = ${payload}`;
 }
