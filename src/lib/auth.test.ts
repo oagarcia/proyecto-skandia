@@ -47,6 +47,12 @@ describe('signIn callback', () => {
     });
 });
 
+describe('pages', () => {
+    it('should send sign-in and its errors to a section that shows them', () => {
+        expect(authOptions.pages).toEqual({ signIn: '/asegurar-ganancias', error: '/asegurar-ganancias' });
+    });
+});
+
 describe('getAuthorizedEmail', () => {
     it('should re-check the allowed email on every request', async () => {
         vi.mocked(getServerSession).mockResolvedValue({ user: { email: 'Owner@example.com' } });

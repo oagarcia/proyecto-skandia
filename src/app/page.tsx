@@ -6,7 +6,7 @@ import { TrendingUp, RefreshCw, X, BrainCircuit, AlertTriangle, CheckCircle, Fil
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import ReactMarkdown from 'react-markdown';
-import HarvestPanel from '@/components/HarvestPanel';
+import { useFunds, type Portfolio } from '@/components/FundsProvider';
 import { aiSettings } from '@/config/ai-settings';
 import { buildPortfolioPdfEndpointUrl, getPdfFileName } from '@/lib/portfolio-pdf-link';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer } from 'recharts';
@@ -56,22 +56,6 @@ function openPortfolioPdf(pdfUrl: string, portfolioName: string) {
     // and use 'noopener,noreferrer' to prevent Reverse Tabnabbing attacks.
     window.open(sanitizeUrl(pdfUrl), '_blank', 'noopener,noreferrer');
   }
-}
-
-interface Portfolio {
-  id: string;
-  name: string;
-  type: string;
-  value: string;
-  unitValue: number;
-  risk: 'Conservador' | 'Moderado' | 'Agresivo' | 'Unknown';
-  category?: string;
-  returns: {
-    daily: string;
-    monthly: string;
-    sixMonths: string;
-    yearly: string;
-  };
 }
 
 const RiskBadge = ({ risk }: { risk: string }) => {
@@ -943,42 +927,15 @@ const FilterTabs = ({ items, selected, onToggle, label }: { items: string[], sel
 
 
 export default function Home() {
-  const [portfolios, setPortfolios] = useState<Portfolio[]>([]);
-  const [isMock, setIsMock] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const { portfolios, loading, error } = useFunds();
   const [filterCategory, setFilterCategory] = useState<string[]>(['Portafolios Abiertos']);
   const [rankedFilterCategory, setRankedFilterCategory] = useState<string[]>(['Portafolios Abiertos']);
   const [rankedFilterRisk, setRankedFilterRisk] = useState<string[]>(['Conservador', 'Moderado', 'Agresivo']);
   const [rankedSortCriteria, setRankedSortCriteria] = useState<string>('Score');
   const [filterType, setFilterType] = useState<string>('All');
   const [filterRisk, setFilterRisk] = useState<string>('All');
-  const [error, setError] = useState<string | null>(null);
   const [selectedPortfolio, setSelectedPortfolio] = useState<Portfolio | null>(null);
   const [selectedChartPortfolio, setSelectedChartPortfolio] = useState<Portfolio | null>(null);
-
-  const fetchData = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/skandia');
-      const json = await res.json();
-      if (json.success) {
-        setPortfolios(json.data);
-        setIsMock(json.isMock === true);
-      } else {
-        setError('No se pudo cargar la información. Intente nuevamente.');
-      }
-    } catch (e) {
-      console.error(e);
-      setError('Error de conexión con el servidor.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchData();
-  }, []);
 
   const toggleCategory = (cat: string) => {
     setFilterCategory(prev =>
@@ -1042,168 +999,148 @@ export default function Home() {
     });
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white p-4 sm:p-8 font-sans">
-      <div className="max-w-7xl mx-auto">
-        <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-12">
-          <div>
-            <h1 className="text-3xl sm:text-4xl font-bold bg-gradient-to-r from-emerald-400 to-cyan-400 bg-clip-text text-transparent">
-              Skandia Intelligence
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-400 mt-2">Monitor de Rentabilidades y Análisis en Tiempo Real</p>
-          </div>
-          <button
-            onClick={fetchData}
-            className="flex items-center gap-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 px-4 py-2 rounded-lg transition-colors border border-emerald-500/20 w-full sm:w-auto justify-center"
-          >
-            <RefreshCw size={18} className={loading ? "animate-spin" : ""} />
-            Actualizar
-          </button>
-        </header>
-
-        <HarvestPanel funds={portfolios} isLoading={loading} isMock={isMock} />
-
-        {/* Ranking Section */}
-        {!loading && (
-          <section className="mb-12">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-              <div className="flex items-center gap-2">
-                <TrendingUp className="text-emerald-400" />
-                <h2 className="text-2xl font-semibold">Ranking de Desempeño</h2>
-              </div>
-
-              <div className="flex items-center gap-3 bg-slate-900/50 p-1 rounded-xl border border-white/5">
-                <span className="text-[10px] text-slate-500 font-bold uppercase tracking-widest ml-3">Ordenar por:</span>
-                <select
-                  value={rankedSortCriteria}
-                  onChange={(e) => setRankedSortCriteria(e.target.value)}
-                  className="bg-slate-800 border-none rounded-lg px-3 py-1.5 text-xs font-semibold focus:ring-1 focus:ring-emerald-500 outline-none cursor-pointer"
-                >
-                  <option value="Score">Puntaje Combinado</option>
-                  <option value="Yearly">Año (YTD)</option>
-                  <option value="SixMonths">6 Meses</option>
-                  <option value="Monthly">Mes</option>
-                  <option value="Daily">1 Día</option>
-                </select>
-              </div>
+    <>
+      {/* Ranking Section */}
+      {!loading && (
+        <section className="mb-12">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+            <div className="flex items-center gap-2">
+              <TrendingUp className="text-emerald-400" />
+              <h2 className="text-2xl font-semibold">Ranking de Desempeño</h2>
             </div>
 
-            <div className="space-y-4 mb-6">
-              <FilterTabs
-                label="Categoría"
-                items={['Portafolios Abiertos', 'Portafolios a la Medida', 'Portafolios Especiales']}
-                selected={rankedFilterCategory}
-                onToggle={toggleRankedCategory}
-              />
-              <FilterTabs
-                label="Riesgo"
-                items={['Conservador', 'Moderado', 'Agresivo']}
-                selected={rankedFilterRisk}
-                onToggle={toggleRankedRisk}
-              />
-            </div>
-
-            {rankedPortfolios.length > 0 ? (
-              <div className="overflow-x-auto pb-4 momentum-scroll snap-x snap-mandatory">
-                <div className="flex gap-4 min-w-max px-1">
-                  {rankedPortfolios.map((p, index) => (
-                    <PortfolioCard
-                      key={p.id}
-                      variant="compact"
-                      rank={index + 1}
-                      portfolio={p}
-                      onOpenChart={() => setSelectedChartPortfolio(p)}
-                      onOpenAnalysis={() => setSelectedPortfolio(p)}
-                    />
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="text-slate-500 italic">Selecciona una categoría para ver el ranking.</div>
-            )}
-          </section>
-        )}
-
-        {/* Main Grid Section */}
-        <section className="mt-16">
-          <div className="flex items-center gap-2 mb-6">
-            <Activity className="text-emerald-400" />
-            <h2 className="text-2xl font-semibold">Explorador de Portafolios</h2>
-          </div>
-
-          {/* Category Tabs (Main Grid) */}
-          <FilterTabs
-            items={['Portafolios Abiertos', 'Portafolios a la Medida', 'Portafolios Especiales']}
-            selected={filterCategory}
-            onToggle={toggleCategory}
-          />
-
-          {/* Filters */}
-          <div className="relative">
-            <div className="flex gap-4 mb-8 overflow-x-auto pb-2 scrollbar-none momentum-scroll pr-10">
+            <div className="flex items-center gap-3 bg-slate-900/50 p-1 rounded-xl border border-white/5">
+              <span className="text-[10px] text-slate-500 font-bold uppercase tracking-widest ml-3">Ordenar por:</span>
               <select
-                value={filterType}
-                onChange={(e) => setFilterType(e.target.value)}
-                className="bg-slate-900 border border-white/10 rounded-lg px-4 py-2 text-sm focus:outline-none focus:border-emerald-500 min-w-[150px]"
+                value={rankedSortCriteria}
+                onChange={(e) => setRankedSortCriteria(e.target.value)}
+                className="bg-slate-800 border-none rounded-lg px-3 py-1.5 text-xs font-semibold focus:ring-1 focus:ring-emerald-500 outline-none cursor-pointer"
               >
-                <option value="All">Todos los Tipos</option>
-                <option value="RV">Renta Variable (RV)</option>
-                <option value="RF">Renta Fija (RF)</option>
-                <option value="IA">Inv. Alternativa (IA)</option>
-              </select>
-
-              <select
-                value={filterRisk}
-                onChange={(e) => setFilterRisk(e.target.value)}
-                className="bg-slate-900 border border-white/10 rounded-lg px-4 py-2 text-sm focus:outline-none focus:border-emerald-500 min-w-[150px]"
-              >
-                <option value="All">Todos los Riesgos</option>
-                <option value="Conservador">Conservador</option>
-                <option value="Moderado">Moderado</option>
-                <option value="Agresivo">Agresivo</option>
+                <option value="Score">Puntaje Combinado</option>
+                <option value="Yearly">Año (YTD)</option>
+                <option value="SixMonths">6 Meses</option>
+                <option value="Monthly">Mes</option>
+                <option value="Daily">1 Día</option>
               </select>
             </div>
-            {/* Right fade gradient to visually indicate horizontal scrolling on mobile */}
-            <div className="absolute right-0 top-0 bottom-2 w-12 bg-gradient-to-l from-slate-950 via-slate-950/80 to-transparent pointer-events-none z-10 sm:hidden" />
           </div>
 
+          <div className="space-y-4 mb-6">
+            <FilterTabs
+              label="Categoría"
+              items={['Portafolios Abiertos', 'Portafolios a la Medida', 'Portafolios Especiales']}
+              selected={rankedFilterCategory}
+              onToggle={toggleRankedCategory}
+            />
+            <FilterTabs
+              label="Riesgo"
+              items={['Conservador', 'Moderado', 'Agresivo']}
+              selected={rankedFilterRisk}
+              onToggle={toggleRankedRisk}
+            />
+          </div>
 
-          {/* Error Message */}
-          {error && (
-            <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-4 rounded-xl mb-8 text-center">
-              {error}
-            </div>
-          )}
-
-          {/* Grid */}
-          {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-pulse">
-              {[1, 2, 3, 4, 5, 6].map(i => (
-                <div key={i} className="h-64 bg-slate-900/50 rounded-xl border border-white/5"></div>
-              ))}
+          {rankedPortfolios.length > 0 ? (
+            <div className="overflow-x-auto pb-4 momentum-scroll snap-x snap-mandatory">
+              <div className="flex gap-4 min-w-max px-1">
+                {rankedPortfolios.map((p, index) => (
+                  <PortfolioCard
+                    key={p.id}
+                    variant="compact"
+                    rank={index + 1}
+                    portfolio={p}
+                    onOpenChart={() => setSelectedChartPortfolio(p)}
+                    onOpenAnalysis={() => setSelectedPortfolio(p)}
+                  />
+                ))}
+              </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredPortfolios.map(portfolio => (
-                <div key={portfolio.id}>
-                  <PortfolioCard
-                    portfolio={portfolio}
-                    onOpenChart={() => setSelectedChartPortfolio(portfolio)}
-                    onOpenAnalysis={() => setSelectedPortfolio(portfolio)}
-                  />
-                </div>
-              ))}
-            </div>
+            <div className="text-slate-500 italic">Selecciona una categoría para ver el ranking.</div>
           )}
         </section>
+      )}
 
-        {/* Modals */}
-        {selectedPortfolio && (
-          <AnalysisModal portfolio={selectedPortfolio} onClose={() => setSelectedPortfolio(null)} />
+      {/* Main Grid Section */}
+      <section className="mt-16">
+        <div className="flex items-center gap-2 mb-6">
+          <Activity className="text-emerald-400" />
+          <h2 className="text-2xl font-semibold">Explorador de Portafolios</h2>
+        </div>
+
+        {/* Category Tabs (Main Grid) */}
+        <FilterTabs
+          items={['Portafolios Abiertos', 'Portafolios a la Medida', 'Portafolios Especiales']}
+          selected={filterCategory}
+          onToggle={toggleCategory}
+        />
+
+        {/* Filters */}
+        <div className="relative">
+          <div className="flex gap-4 mb-8 overflow-x-auto pb-2 scrollbar-none momentum-scroll pr-10">
+            <select
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value)}
+              className="bg-slate-900 border border-white/10 rounded-lg px-4 py-2 text-sm focus:outline-none focus:border-emerald-500 min-w-[150px]"
+            >
+              <option value="All">Todos los Tipos</option>
+              <option value="RV">Renta Variable (RV)</option>
+              <option value="RF">Renta Fija (RF)</option>
+              <option value="IA">Inv. Alternativa (IA)</option>
+            </select>
+
+            <select
+              value={filterRisk}
+              onChange={(e) => setFilterRisk(e.target.value)}
+              className="bg-slate-900 border border-white/10 rounded-lg px-4 py-2 text-sm focus:outline-none focus:border-emerald-500 min-w-[150px]"
+            >
+              <option value="All">Todos los Riesgos</option>
+              <option value="Conservador">Conservador</option>
+              <option value="Moderado">Moderado</option>
+              <option value="Agresivo">Agresivo</option>
+            </select>
+          </div>
+          {/* Right fade gradient to visually indicate horizontal scrolling on mobile */}
+          <div className="absolute right-0 top-0 bottom-2 w-12 bg-gradient-to-l from-slate-950 via-slate-950/80 to-transparent pointer-events-none z-10 sm:hidden" />
+        </div>
+
+
+        {/* Error Message */}
+        {error && (
+          <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-4 rounded-xl mb-8 text-center">
+            {error}
+          </div>
         )}
-        {selectedChartPortfolio && (
-          <ChartModal portfolio={selectedChartPortfolio} onClose={() => setSelectedChartPortfolio(null)} />
+
+        {/* Grid */}
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-pulse">
+            {[1, 2, 3, 4, 5, 6].map(i => (
+              <div key={i} className="h-64 bg-slate-900/50 rounded-xl border border-white/5"></div>
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredPortfolios.map(portfolio => (
+              <div key={portfolio.id}>
+                <PortfolioCard
+                  portfolio={portfolio}
+                  onOpenChart={() => setSelectedChartPortfolio(portfolio)}
+                  onOpenAnalysis={() => setSelectedPortfolio(portfolio)}
+                />
+              </div>
+            ))}
+          </div>
         )}
-      </div>
-    </main>
+      </section>
+
+      {/* Modals */}
+      {selectedPortfolio && (
+        <AnalysisModal portfolio={selectedPortfolio} onClose={() => setSelectedPortfolio(null)} />
+      )}
+      {selectedChartPortfolio && (
+        <ChartModal portfolio={selectedChartPortfolio} onClose={() => setSelectedChartPortfolio(null)} />
+      )}
+    </>
   );
 }

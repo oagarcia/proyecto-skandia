@@ -24,6 +24,10 @@ Aplicación web de inteligencia financiera y monitoreo en tiempo real para los p
   - Clasificación multicriterio (Puntaje Combinado ponderado, YTD, 6M, 1M, 1D).
   - Filtros dinámicos por categorías (*Portafolios Abiertos, Portafolios a la Medida, Portafolios Especiales*) y perfil de riesgo (*Conservador, Moderado, Agresivo*).
 
+- **Menú Principal**:
+  - **Ranking de desempeño** (`/`): página de inicio, pública. Incluye el explorador de portafolios.
+  - **Asegurar ganancias** (`/asegurar-ganancias`) e **Historial de contratos** (`/historial-contratos`): piden iniciar sesión con Google.
+
 - **Seguridad & Arquitectura Defense-in-Depth**:
   - **Mitigación de Prompt Injection Indirecto**: Aislamiento estricto de noticias externas en etiquetas `<noticias_externas>`, sanitización de contenido dinámico y directivas explícitas de lectura en el prompt del sistema.
   - **Rate Limiting con Cache LRU**: Control de tasa de peticiones por cliente IP con prevención contra IP spoofing mediante lectura segura del encabezado `x-forwarded-for`.
@@ -52,15 +56,17 @@ Aplicación web de inteligencia financiera y monitoreo en tiempo real para los p
 ```text
 src/
 ├── app/
+│   ├── (cuenta)/          # Secciones con inicio de sesión: asegurar-ganancias e historial-contratos
 │   ├── api/
 │   │   ├── analyze/       # Endpoint de análisis financiero con Gemini, PDFs y noticias
 │   │   ├── models/        # Validación y lista de modelos Gemini disponibles
 │   │   └── skandia/       # Scraping de rentabilidades y series históricas
 │   ├── globals.css        # Estilos globales Tailwind CSS v4
-│   ├── layout.tsx         # Layout principal con CSP e metadatos de seguridad
-│   └── page.tsx           # Dashboard interactivo (Ranking, Explorador, Modales)
+│   ├── layout.tsx         # Layout principal: header con el menú y datos de fondos compartidos
+│   └── page.tsx           # Página de inicio pública (Ranking, Explorador, Modales)
 ├── config/
 │   ├── ai-settings.ts     # Configuración y lista blanca de modelos de IA
+│   ├── navigation.ts      # Rutas y nombres del menú principal
 │   └── yahoo-finance-settings.ts # Mapeo de tickers/símbolos por portafolio
 └── lib/
     ├── browser.ts         # Instancia compartida Puppeteer / Chromium

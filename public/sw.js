@@ -1,4 +1,8 @@
 // Only shows notifications. It has no fetch handler, so it never caches pages or personal data.
+
+// Same as `routes.harvest` in src/config/navigation.ts
+const ALERTS_PATH = '/asegurar-ganancias';
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 
@@ -21,6 +25,9 @@ self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
     const [client] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    return client ? client.focus() : self.clients.openWindow('/');
+    if (!client) return self.clients.openWindow(ALERTS_PATH);
+    await client.focus();
+    // Reloading the section would discard a form in progress
+    if (new URL(client.url).pathname !== ALERTS_PATH) await client.navigate(ALERTS_PATH);
   })());
 });
