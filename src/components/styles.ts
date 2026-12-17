@@ -1,0 +1,2 @@
+export const primaryButton = 'bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed text-black font-bold px-4 py-2 rounded-lg text-sm transition-colors flex items-center justify-center gap-2';
+export const secondaryButton = 'bg-slate-800 hover:bg-slate-700 text-white font-semibold px-4 py-2 rounded-lg text-sm border border-white/10 transition-colors flex items-center justify-center gap-2';

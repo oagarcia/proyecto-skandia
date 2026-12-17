@@ -1,8 +1,7 @@
 'use client';
 
 import { useEffect, useId, useMemo, useState } from 'react';
-import { signIn, signOut } from 'next-auth/react';
-import { AlertTriangle, CheckCircle, ClipboardPaste, LogIn, LogOut, Plus, RefreshCw, Settings2, ShieldCheck, Trash2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle, ClipboardPaste, Plus, RefreshCw, Settings2, ShieldCheck, Trash2, X } from 'lucide-react';
 import {
   harvestSettingsLimits, harvestTargetId, type HarvestSettings,
 } from '@/config/harvest-settings';
@@ -15,18 +14,18 @@ import {
   buildHoldings, detectHarvested, matchFund, MAX_ALIAS_LENGTH, MAX_HOLDINGS_TEXT_LENGTH, parseHoldingsText,
   type CatalogFund, type Contract, type Holding, type ParseResult,
 } from '@/lib/holdings';
-import ContractHistory from './ContractHistory';
+import AccessNotice, { SignOutButton } from './AccessNotice';
 import { decimal, formatDate, percent, pesos, TOTAL_TITLE } from './format';
+import { useFunds } from './FundsProvider';
+import { useSharedHarvestStore } from './HarvestStoreProvider';
 import NotificationSettings from './NotificationSettings';
-import { useHarvestStore } from './useHarvestStore';
+import { primaryButton, secondaryButton } from './styles';
 
 const createContractId = () => `contract-${Date.now()}`;
 /** Local date as YYYY-MM-DD */
 const getToday = () => new Date().toLocaleDateString('en-CA');
 
 const inputClass = 'bg-slate-950 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:border-emerald-500 outline-none transition-colors';
-const primaryButton = 'bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed text-black font-bold px-4 py-2 rounded-lg text-sm transition-colors flex items-center justify-center gap-2';
-const secondaryButton = 'bg-slate-800 hover:bg-slate-700 text-white font-semibold px-4 py-2 rounded-lg text-sm border border-white/10 transition-colors flex items-center justify-center gap-2';
 
 // --- Import ---------------------------------------------------------------
 const SKIP = 'skip';
@@ -379,54 +378,11 @@ const ContractCard = ({ contract, items, settings, onUpdate, onRemove, onHarvest
   );
 };
 
-// --- Access ---------------------------------------------------------------
-const boxClass = 'bg-slate-900/50 border border-white/10 rounded-xl p-6 text-center space-y-4 text-sm text-slate-300';
-
-const signInErrors: Record<string, string> = {
-  AccessDenied: 'Esa cuenta de Google no tiene acceso.',
-};
-
-/** Shown while the portfolio cannot be displayed */
-const AccessNotice = ({ status, onRetry }: { status: 'loading' | 'signed-out' | 'not-configured' | 'error'; onRetry: () => void }) => {
-  if (status === 'loading') {
-    return (
-      <p className="text-sm text-slate-400 flex items-center gap-2">
-        <RefreshCw size={16} className="animate-spin" /> Cargando tus datos…
-      </p>
-    );
-  }
-  if (status === 'not-configured') {
-    return <p className={boxClass}>Esta sección todavía no está configurada en el servidor. Los pasos están en el README.</p>;
-  }
-  if (status === 'error') {
-    return (
-      <div className={boxClass}>
-        <p>No se pudieron cargar tus datos. Siguen guardados en tu cuenta.</p>
-        <button type="button" onClick={onRetry} className={`${secondaryButton} mx-auto`}><RefreshCw size={16} /> Reintentar</button>
-      </div>
-    );
-  }
-  // Only rendered after a request from the browser, so `window` exists
-  const errorCode = new URLSearchParams(window.location.search).get('error');
-  return (
-    <div className={boxClass}>
-      <p>Inicia sesión para ver tus contratos y alertas desde cualquier dispositivo.</p>
-      {errorCode && <p role="alert" className="text-red-400">{signInErrors[errorCode] ?? 'No se pudo iniciar sesión. Intenta de nuevo.'}</p>}
-      <button type="button" onClick={() => signIn('google', { callbackUrl: '/' })} className={`${primaryButton} mx-auto`}>
-        <LogIn size={16} /> Entrar con Google
-      </button>
-    </div>
-  );
-};
-
 // --- Panel ----------------------------------------------------------------
-export default function HarvestPanel({ funds, isLoading, isMock }: {
-  funds: CatalogFund[];
-  isLoading: boolean;
-  /** The portal failed and `funds` is made-up data: never recommend with it */
-  isMock: boolean;
-}) {
-  const store = useHarvestStore();
+export default function HarvestPanel() {
+  // `isMock` means the portal failed and `funds` is made-up data: never recommend with it
+  const { portfolios: funds, loading: isLoading, isMock } = useFunds();
+  const store = useSharedHarvestStore();
   const { contracts, settings } = store.state;
   const [seriesById, setSeriesById] = useState<Record<string, SeriesPoint[]>>({});
   const [importing, setImporting] = useState<string | null>(null);
@@ -531,172 +487,156 @@ export default function HarvestPanel({ funds, isLoading, isMock }: {
   }, `Alerta de ${item.fund?.name} pospuesta 7 días.`);
 
   return (
-    <div className="mb-16">
-      <section aria-labelledby="harvest-title">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-          <div>
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="text-emerald-400" />
-              <h2 id="harvest-title" className="text-2xl font-semibold">Asegurar ganancias</h2>
-            </div>
-            <p className="text-sm text-slate-400 mt-1">Cuándo pasar ganancias de renta variable a FPV Strategist Liquidez Col</p>
+    <section aria-labelledby="harvest-title">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+        <div>
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="text-emerald-400" />
+            <h2 id="harvest-title" className="text-2xl font-semibold">Asegurar ganancias</h2>
           </div>
-          {store.status === 'ready' && isReady && contracts.length > 0 && importing === null && (
-            <button type="button" onClick={() => setImporting('new')} className={secondaryButton}>
-              <Plus size={16} /> Agregar contrato
-            </button>
-          )}
+          <p className="text-sm text-slate-400 mt-1">Cuándo pasar ganancias de renta variable a FPV Strategist Liquidez Col</p>
         </div>
+        {store.status === 'ready' && isReady && contracts.length > 0 && importing === null && (
+          <button type="button" onClick={() => setImporting('new')} className={secondaryButton}>
+            <Plus size={16} /> Agregar contrato
+          </button>
+        )}
+      </div>
 
-        {/* Disables every control while saving, so two changes cannot overlap */}
-        <fieldset disabled={store.isSaving} aria-busy={store.isSaving} className="space-y-4 min-w-0">
-          <div role="status">
-            {notice && (
-              <div className="bg-slate-900 border border-white/10 rounded-xl p-3 text-sm flex items-center justify-between gap-4">
-                <span>{notice.text}</span>
-                <span className="flex items-center gap-3 shrink-0">
-                  {notice.undo && (
-                    <button type="button" onClick={() => save(notice.undo!, null)} className="text-emerald-400 hover:underline font-semibold">Deshacer</button>
-                  )}
-                  <button type="button" onClick={() => setNotice(null)} aria-label="Cerrar aviso" className="text-slate-400 hover:text-white"><X size={16} /></button>
-                </span>
-              </div>
-            )}
-          </div>
-
-          {store.status === 'unreadable' ? (
-            <div className={boxClass}>
-              <p className="font-semibold text-yellow-400">Tus datos no se pueden leer, pero siguen guardados. No los borres todavía.</p>
-              <p>
-                Seguramente cambió la clave de cifrado del servidor. Busca la anterior en tu gestor de contraseñas o en el archivo{' '}
-                <code>.env.local</code>, ponla en <code>HARVEST_ENCRYPTION_KEY</code> en Vercel y vuelve a desplegar: todo vuelve a aparecer.
-              </p>
-              <p>
-                Borra tus datos solo si la clave se perdió para siempre. Podrás pegar de nuevo las tablas de tus contratos, pero el historial no se recupera.
-              </p>
-            </div>
-          ) : store.status !== 'ready' ? (
-            <AccessNotice status={store.status} onRetry={store.reload} />
-          ) : isLoading ? (
-            <p className="text-sm text-slate-400 flex items-center gap-2">
-              <RefreshCw size={16} className="animate-spin" /> Cargando valores de unidad…
-            </p>
-          ) : !isReady ? (
-            <p className="bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 rounded-xl p-4 text-sm flex items-start gap-2">
-              <AlertTriangle size={18} className="shrink-0" />
-              El portal de Skandia no respondió, así que no hay datos reales para calcular alertas. Tus saldos siguen guardados. Usa «Actualizar» para reintentar.
-            </p>
-          ) : (
-            <>
-              {store.legacy && (
-                <div className="bg-slate-900 border border-emerald-500/30 rounded-xl p-4 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <p>Hay contratos guardados solo en este navegador, de la versión anterior.</p>
-                  <div className="flex gap-2 shrink-0">
-                    {contracts.length === 0 && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (await save(store.legacy!, 'Tus contratos ya están en tu cuenta.')) store.clearLegacy();
-                        }}
-                        className={primaryButton}
-                      >
-                        Pasarlos a mi cuenta
-                      </button>
-                    )}
-                    <button type="button" onClick={store.clearLegacy} className={secondaryButton}>Borrarlos de aquí</button>
-                  </div>
-                </div>
-              )}
-
-              {importing === null && contracts.length === 0 && (
-                <div className="bg-slate-900/50 border border-white/10 rounded-xl p-6 text-center space-y-4">
-                  <p className="text-sm text-slate-300 max-w-xl mx-auto">
-                    Pega una vez la tabla de Composición de cada contrato. Los saldos se actualizan solos con el valor de unidad de Skandia
-                    y quedan cifrados en tu cuenta.
-                  </p>
-                  <button type="button" onClick={() => setImporting('new')} className={`${primaryButton} mx-auto`}>
-                    <ClipboardPaste size={16} /> Agregar contrato
-                  </button>
-                </div>
-              )}
-
-              {importing !== null && (
-                <ImportForm
-                  key={importing}
-                  catalog={funds}
-                  contract={contracts.find(contract => contract.id === importing)}
-                  defaultAlias={`Contrato ${contracts.length + 1}`}
-                  onSave={handleImport}
-                  onCancel={() => setImporting(null)}
-                />
-              )}
-
-              {contracts.length > 0 && (
-                <>
-                  <SettingsForm settings={settings} onSave={next => save({ contracts, settings: next }, 'Ajustes guardados.', { contracts, settings })} />
-                  <NotificationSettings />
-                  <p className="text-sm text-slate-300">
-                    {isEvaluating
-                      ? 'Revisando tus fondos de renta variable…'
-                      : alertCount > 0
-                        ? `${alertCount} ${alertCount === 1 ? 'alerta' : 'alertas'} para mover ganancias.`
-                        : 'Hoy no hay ganancias que recomiende mover.'}
-                    {!isEvaluating && hasMissingData && ' Algunos fondos no tienen datos suficientes y no se evaluaron.'}
-                    {dataDate && <span className="text-slate-500"> Rentabilidades al {formatDate(dataDate)}.</span>}
-                  </p>
-                  <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-5">
-                    <h3 className="text-sm text-slate-300">{TOTAL_TITLE}</h3>
-                    <p className="text-3xl sm:text-4xl font-bold mt-1">{pesos.format(grandTotal)}</p>
-                    {allItems.some(item => !item.fund) && (
-                      <p className="text-xs text-yellow-400 mt-1">Total incompleto: falta el valor de algún fondo.</p>
-                    )}
-                  </div>
-                  {evaluated.map(({ contract, items }) => (
-                    <ContractCard
-                      key={contract.id}
-                      contract={contract}
-                      items={items}
-                      settings={settings}
-                      onUpdate={() => setImporting(contract.id)}
-                      onRemove={() => save(
-                        { settings, contracts: contracts.filter(other => other.id !== contract.id) },
-                        `${contract.alias} quitado.`,
-                        { settings, contracts },
-                      )}
-                      onHarvest={item => handleHarvest(contract, item)}
-                      onSnooze={item => handleSnooze(contract, item)}
-                    />
-                  ))}
-                </>
-              )}
-            </>
-          )}
-
-          {isSignedIn && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500">
-              <p>
-                Es una regla automática, no asesoría financiera. La ganancia es la del fondo: si aportaste hace poco, la tuya puede ser menor.
-                La app no hace traslados.
-              </p>
-              <span className="flex flex-wrap gap-x-4 gap-y-2 sm:shrink-0">
-                {confirmingClear ? (
-                  <>
-                    <span role="alert" className="text-slate-300">También se borra el historial, y no se puede recuperar.</span>
-                    <button type="button" onClick={handleClear} className="text-red-400 hover:underline font-semibold">Sí, borrar todo</button>
-                    <button type="button" onClick={() => setConfirmingClear(false)} className="hover:underline">Cancelar</button>
-                  </>
-                ) : (
-                  <button type="button" onClick={() => setConfirmingClear(true)} className="hover:text-white hover:underline">Borrar mis datos</button>
+      {/* Disables every control while saving, so two changes cannot overlap */}
+      <fieldset disabled={store.isSaving} aria-busy={store.isSaving} className="space-y-4 min-w-0">
+        <div role="status">
+          {notice && (
+            <div className="bg-slate-900 border border-white/10 rounded-xl p-3 text-sm flex items-center justify-between gap-4">
+              <span>{notice.text}</span>
+              <span className="flex items-center gap-3 shrink-0">
+                {notice.undo && (
+                  <button type="button" onClick={() => save(notice.undo!, null)} className="text-emerald-400 hover:underline font-semibold">Deshacer</button>
                 )}
-                <button type="button" onClick={() => signOut({ callbackUrl: '/' })} className="hover:text-white hover:underline flex items-center gap-1">
-                  <LogOut size={12} /> Cerrar sesión
-                </button>
+                <button type="button" onClick={() => setNotice(null)} aria-label="Cerrar aviso" className="text-slate-400 hover:text-white"><X size={16} /></button>
               </span>
             </div>
           )}
-        </fieldset>
-      </section>
-      {store.status === 'ready' && <ContractHistory revision={store.revision} updateFailed={store.historyFailed} />}
-    </div>
+        </div>
+
+        {store.status !== 'ready' ? (
+          <AccessNotice status={store.status} onRetry={store.reload} />
+        ) : isLoading ? (
+          <p className="text-sm text-slate-400 flex items-center gap-2">
+            <RefreshCw size={16} className="animate-spin" /> Cargando valores de unidad…
+          </p>
+        ) : !isReady ? (
+          <p className="bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 rounded-xl p-4 text-sm flex items-start gap-2">
+            <AlertTriangle size={18} className="shrink-0" />
+            El portal de Skandia no respondió, así que no hay datos reales para calcular alertas. Tus saldos siguen guardados. Usa «Actualizar» para reintentar.
+          </p>
+        ) : (
+          <>
+            {store.legacy && (
+              <div className="bg-slate-900 border border-emerald-500/30 rounded-xl p-4 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p>Hay contratos guardados solo en este navegador, de la versión anterior.</p>
+                <div className="flex gap-2 shrink-0">
+                  {contracts.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (await save(store.legacy!, 'Tus contratos ya están en tu cuenta.')) store.clearLegacy();
+                      }}
+                      className={primaryButton}
+                    >
+                      Pasarlos a mi cuenta
+                    </button>
+                  )}
+                  <button type="button" onClick={store.clearLegacy} className={secondaryButton}>Borrarlos de aquí</button>
+                </div>
+              </div>
+            )}
+
+            {importing === null && contracts.length === 0 && (
+              <div className="bg-slate-900/50 border border-white/10 rounded-xl p-6 text-center space-y-4">
+                <p className="text-sm text-slate-300 max-w-xl mx-auto">
+                  Pega una vez la tabla de Composición de cada contrato. Los saldos se actualizan solos con el valor de unidad de Skandia
+                  y quedan cifrados en tu cuenta.
+                </p>
+                <button type="button" onClick={() => setImporting('new')} className={`${primaryButton} mx-auto`}>
+                  <ClipboardPaste size={16} /> Agregar contrato
+                </button>
+              </div>
+            )}
+
+            {importing !== null && (
+              <ImportForm
+                key={importing}
+                catalog={funds}
+                contract={contracts.find(contract => contract.id === importing)}
+                defaultAlias={`Contrato ${contracts.length + 1}`}
+                onSave={handleImport}
+                onCancel={() => setImporting(null)}
+              />
+            )}
+
+            {contracts.length > 0 && (
+              <>
+                <SettingsForm settings={settings} onSave={next => save({ contracts, settings: next }, 'Ajustes guardados.', { contracts, settings })} />
+                <NotificationSettings />
+                <p className="text-sm text-slate-300">
+                  {isEvaluating
+                    ? 'Revisando tus fondos de renta variable…'
+                    : alertCount > 0
+                      ? `${alertCount} ${alertCount === 1 ? 'alerta' : 'alertas'} para mover ganancias.`
+                      : 'Hoy no hay ganancias que recomiende mover.'}
+                  {!isEvaluating && hasMissingData && ' Algunos fondos no tienen datos suficientes y no se evaluaron.'}
+                  {dataDate && <span className="text-slate-500"> Rentabilidades al {formatDate(dataDate)}.</span>}
+                </p>
+                <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-5">
+                  <h3 className="text-sm text-slate-300">{TOTAL_TITLE}</h3>
+                  <p className="text-3xl sm:text-4xl font-bold mt-1">{pesos.format(grandTotal)}</p>
+                  {allItems.some(item => !item.fund) && (
+                    <p className="text-xs text-yellow-400 mt-1">Total incompleto: falta el valor de algún fondo.</p>
+                  )}
+                </div>
+                {evaluated.map(({ contract, items }) => (
+                  <ContractCard
+                    key={contract.id}
+                    contract={contract}
+                    items={items}
+                    settings={settings}
+                    onUpdate={() => setImporting(contract.id)}
+                    onRemove={() => save(
+                      { settings, contracts: contracts.filter(other => other.id !== contract.id) },
+                      `${contract.alias} quitado.`,
+                      { settings, contracts },
+                    )}
+                    onHarvest={item => handleHarvest(contract, item)}
+                    onSnooze={item => handleSnooze(contract, item)}
+                  />
+                ))}
+              </>
+            )}
+          </>
+        )}
+
+        {isSignedIn && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500">
+            <p>
+              Es una regla automática, no asesoría financiera. La ganancia es la del fondo: si aportaste hace poco, la tuya puede ser menor.
+              La app no hace traslados.
+            </p>
+            <span className="flex flex-wrap gap-x-4 gap-y-2 sm:shrink-0">
+              {confirmingClear ? (
+                <>
+                  <span role="alert" className="text-slate-300">También se borra el historial, y no se puede recuperar.</span>
+                  <button type="button" onClick={handleClear} className="text-red-400 hover:underline font-semibold">Sí, borrar todo</button>
+                  <button type="button" onClick={() => setConfirmingClear(false)} className="hover:underline">Cancelar</button>
+                </>
+              ) : (
+                <button type="button" onClick={() => setConfirmingClear(true)} className="hover:text-white hover:underline">Borrar mis datos</button>
+              )}
+              <SignOutButton />
+            </span>
+          </div>
+        )}
+      </fieldset>
+    </section>
   );
 }

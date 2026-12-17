@@ -2,7 +2,7 @@
 
 **Archivo:** `src/lib/auth.ts` (ruta en `src/app/api/auth/[...nextauth]/route.ts`)
 **Creada:** 2026-12-15
-**Última revisión:** 2026-12-15
+**Última revisión:** 2026-12-17
 **Estado:** ACTIVE
 
 ## Propósito
@@ -32,6 +32,11 @@ Inicio de sesión con Google para el único usuario autorizado. Protege los sald
 **Postcondiciones:**
 - MUST rechazar cuentas cuyo correo no esté permitido o que Google no marque como verificado
 
+### `authOptions.pages`
+
+**Postcondiciones:**
+- MUST llevar el inicio de sesión y sus errores a «Asegurar ganancias», que muestra el botón y el mensaje. La página de inicio es pública y no muestra ninguno de los dos
+
 ### `getAuthorizedEmail(): Promise<string | null>`
 
 **Postcondiciones:**
@@ -58,6 +63,7 @@ El único usuario de la app, para la revisión diaria, que corre sin sesión. No
 | MUST solo el correo permitido | `src/lib/auth.test.ts` | `"should allow only the configured email"` | COVERED |
 | MUST fallar cerrada | `src/lib/auth.test.ts` | `"should reject everyone when no email is configured"` | COVERED |
 | MUST exigir correo verificado | `src/lib/auth.test.ts` | `"should require a verified Google email to sign in"` | COVERED |
+| MUST mostrar los errores de inicio de sesión | `src/lib/auth.test.ts` | `"should send sign-in and its errors to a section that shows them"` | COVERED |
 | MUST verificar en cada petición | `src/lib/auth.test.ts` | `"should re-check the allowed email on every request"` | COVERED |
 | MUST `getOwnerEmail` | `src/lib/auth.test.ts` | `"should return the normalized owner or null"` | COVERED |
 
@@ -69,3 +75,4 @@ El único usuario de la app, para la revisión diaria, que corre sin sesión. No
 |-------|--------|
 | 2026-12-15 | Spec inicial creada |
 | 2026-12-15 | Nueva función `getOwnerEmail` |
+| 2026-12-17 | El inicio de sesión y sus errores pasan de `/` a `/asegurar-ganancias`, por el nuevo menú |

@@ -1,5 +1,6 @@
 import { getServerSession, type NextAuthOptions } from 'next-auth';
 import GoogleProvider from 'next-auth/providers/google';
+import { routes } from '@/config/navigation';
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
@@ -20,8 +21,8 @@ export const authOptions: NextAuthOptions = {
     }),
   ],
   session: { strategy: 'jwt', maxAge: 7 * 24 * 60 * 60 },
-  // The panel lives in the home page and shows the sign-in button and any error.
-  pages: { signIn: '/', error: '/' },
+  // The home page is public: this section shows the sign-in button and any error.
+  pages: { signIn: routes.harvest, error: routes.harvest },
   callbacks: {
     signIn: async ({ profile }) => {
       const isVerified = (profile as { email_verified?: boolean } | undefined)?.email_verified === true;

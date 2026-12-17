@@ -10,7 +10,9 @@ import {
 import { addDays } from '@/lib/harvest';
 import { getColombiaDate } from '@/lib/harvest-alerts';
 import { getExportRanges, toCsv } from '@/lib/history-export';
+import AccessNotice, { SignOutButton } from './AccessNotice';
 import { formatDate, percent, pesos, TOTAL_TITLE } from './format';
+import { useSharedHarvestStore } from './HarvestStoreProvider';
 
 const ranges = [
   { days: 30, label: '30 días' },
@@ -342,7 +344,33 @@ const DownloadHistory = () => {
   );
 };
 
-export default function ContractHistory({ revision, updateFailed }: {
+const HistoryHeader = ({ children }: { children?: React.ReactNode }) => (
+  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+    <div>
+      <div className="flex items-center gap-2">
+        <History className="text-emerald-400" />
+        <h2 id="history-title" className="text-2xl font-semibold">Historial de contratos</h2>
+      </div>
+      <p className="text-sm text-slate-400 mt-1">Un registro cada mañana, con el último valor de unidad publicado por Skandia</p>
+    </div>
+    {children}
+  </div>
+);
+
+export default function ContractHistory() {
+  const store = useSharedHarvestStore();
+  // The history is only requested once the account data can be read
+  if (store.status === 'ready') return <HistoryRecords revision={store.revision} updateFailed={store.historyFailed} />;
+  return (
+    <section aria-labelledby="history-title">
+      <HistoryHeader />
+      <AccessNotice status={store.status} onRetry={store.reload} />
+      {store.status === 'unreadable' && <div className="mt-4 flex justify-end text-xs text-slate-400"><SignOutButton /></div>}
+    </section>
+  );
+}
+
+function HistoryRecords({ revision, updateFailed }: {
   /** Changes on every save, so the section reads the history again */
   revision: string | null;
   /** The last change was saved, but not added to the history */
@@ -382,15 +410,8 @@ export default function ContractHistory({ revision, updateFailed }: {
   const isLoading = result?.rangeDays !== rangeDays;
 
   return (
-    <section className="mt-16" aria-labelledby="history-title" aria-busy={isLoading}>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-        <div>
-          <div className="flex items-center gap-2">
-            <History className="text-emerald-400" />
-            <h2 id="history-title" className="text-2xl font-semibold">Historial de contratos</h2>
-          </div>
-          <p className="text-sm text-slate-400 mt-1">Un registro cada mañana, con el último valor de unidad publicado por Skandia</p>
-        </div>
+    <section aria-labelledby="history-title" aria-busy={isLoading}>
+      <HistoryHeader>
         <div role="group" aria-label="Período" className="flex gap-1 bg-slate-900/50 p-1 rounded-xl border border-white/5 self-start">
           {ranges.map(({ days, label }) => (
             <button
@@ -407,7 +428,7 @@ export default function ContractHistory({ revision, updateFailed }: {
             </button>
           ))}
         </div>
-      </div>
+      </HistoryHeader>
 
       <div className="space-y-4">
         {updateFailed && (
@@ -445,6 +466,7 @@ export default function ContractHistory({ revision, updateFailed }: {
             </p>
           </>
         )}
+        <div className="flex justify-end text-xs text-slate-400"><SignOutButton /></div>
       </div>
     </section>
   );
