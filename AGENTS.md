@@ -49,6 +49,19 @@ Para un módulo o función completamente nueva, sigue el workflow documentado en
 
 No escribas la implementación antes que la spec y los tests para funcionalidad nueva.
 
+### Tests independientes
+
+Quien implementa no debe ser quien decide si la implementación cumple la spec.
+
+- Al agregar o cambiar una regla `MUST`, los tests los escribe el subagente `tester` (`.claude/agents/tester.md`) **antes** de la implementación. Pásale la ruta de la spec, las firmas públicas y las reglas a cubrir; no le pases el código ni cómo piensas implementarlo.
+- No aplica a textos, estilos ni refactors sin cambio observable.
+- Una spec equivocada produce tests equivocados. `tests/spec-exports.test.ts` falla si una spec documenta una función que el código no exporta; al corregir un desfase conocido, quítalo de `KNOWN_MISMATCHES`.
+- Quien implementa no modifica esos tests. Si uno parece incorrecto, devuélvelo al `tester` con la razón; se decide según la spec, y si la spec es ambigua decide el usuario.
+- Después de usar el `tester`, revisa con `git status` que solo haya tocado tests y specs.
+- Si tu herramienta no soporta subagentes de Claude Code (Jules, Antigravity), escribe los tests desde la spec antes del código e indícalo en el PR.
+
+El CI (`.github/workflows/ci.yml`) corre tests, build y typecheck en cada PR; el lint es informativo por ahora. Antes de un merge importante, corre además `/code-review` en Claude Code.
+
 ### Invariantes de seguridad (`[SENTINEL]`)
 
 Cuando un cambio introduce o modifica un control de seguridad (validación de input, límites de longitud, timeouts, manejo de cookies/headers, sanitización de URLs, etc.):

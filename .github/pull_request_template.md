@@ -19,6 +19,7 @@ Para **nueva funcionalidad o cambios a módulos existentes:**
 
 - [ ] La spec existe o fue actualizada en `src/specs/`
 - [ ] Cada regla `MUST` en la spec tiene al menos un test `COVERED`
+- [ ] Los tests de cada `MUST` nuevo o modificado los escribió el agente `tester` (o se explica aquí por qué no)
 - [ ] El `src/specs/_index.md` está actualizado con el estado de cobertura
 - [ ] `npm test` pasa sin errores
 - [ ] `npm run build` pasa sin errores TypeScript
