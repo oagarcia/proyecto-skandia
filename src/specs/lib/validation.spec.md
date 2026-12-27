@@ -2,7 +2,7 @@
 
 **Archivo:** `src/lib/validation.ts`
 **Creada:** 2026-04-14
-**Última revisión:** 2026-12-14
+**Última revisión:** 2026-12-27
 **Estado:** ACTIVE
 
 ## Propósito
@@ -59,7 +59,7 @@ interface Portfolio {
 - MUST retornar `{ valid: false }` si falta alguno de los campos requeridos: `name`, `type`, `risk`, `value`, `returns`
 - MUST retornar `{ valid: false }` si `name` es string vacío o solo espacios
 - MUST retornar `{ valid: false }` si `name.length > MAX_NAME_LENGTH`
-- MUST retornar `{ valid: false }` si `name` contiene caracteres fuera de `SAFE_TEXT_REGEX` (ej: newlines, caracteres de control)
+- MUST retornar `{ valid: false }` si `validatePortfolioName` rechaza `name` (ej: newlines, caracteres de control)
 - MUST retornar `{ valid: false }` si `type.length > MAX_TYPE_LENGTH` o contiene caracteres inválidos
 - MUST retornar `{ valid: false }` si `risk.length > MAX_RISK_LENGTH` o contiene caracteres inválidos
 - MUST retornar `{ valid: false }` si `value` no es string ni number
@@ -80,8 +80,11 @@ interface Portfolio {
 **Postcondiciones:**
 - MUST retornar `{ valid: false }` si `name` no es string, o es vacío / solo espacios
 - MUST retornar `{ valid: false }` si `name.length > MAX_NAME_LENGTH`
-- MUST retornar `{ valid: false }` si `name` contiene caracteres fuera de `SAFE_TEXT_REGEX`
-- MUST retornar `{ valid: true }` para un nombre válido
+- MUST aceptar los caracteres de `SAFE_TEXT_REGEX` más `/`, `_` y `–` (guion medio), que Skandia usa en nombres reales (ej: `FVP Especial CAT 20/03/29`, `FVP_CAT Ecopetrol 2030-I`, `FVP Especial CAT 12 meses – A 10/03/2027`)
+- MUST retornar `{ valid: false }` si `name` contiene cualquier otro carácter
+
+**Invariantes de seguridad:**
+- `[SENTINEL]` Newlines, caracteres de control, comillas dobles y `<>` siguen bloqueados (prompt injection y HTML). Los tres caracteres extra solo se aceptan en `name`; `type`, `risk`, `value` y `returns` siguen limitados a `SAFE_TEXT_REGEX`. El nombre nunca forma parte de una ruta: se compara con el catálogo.
 
 ---
 
@@ -148,6 +151,8 @@ interface Portfolio {
 | `validatePortfolioName` rechaza > MAX_NAME_LENGTH | `src/lib/validation.test.ts` | `"should reject names exceeding MAX_NAME_LENGTH"` | COVERED |
 | `validatePortfolioName` rechaza caracteres inválidos | `src/lib/validation.test.ts` | `"should reject names with unsafe characters"` | COVERED |
 | `validatePortfolioName` acepta nombre válido | `src/lib/validation.test.ts` | `"should accept a valid portfolio name"` | COVERED |
+| `validatePortfolioName` acepta `/`, `_` y `–` | `src/lib/validation.test.ts` | `"should accept slashes, underscores and en dashes used in real names"` | COVERED |
+| `[SENTINEL]` `type`, `risk`, `value` y `returns` no aceptan `/`, `_` ni `–` | `src/lib/validation.test.ts` | `"should keep rejecting the extra name characters in the other fields"` | COVERED |
 | MUST rechazar key < 20 chars | `src/lib/validation.test.ts` | `"should reject keys shorter than 20 chars"` | COVERED |
 | MUST rechazar key > 100 chars | `src/lib/validation.test.ts` | `"should reject keys longer than 100 chars"` | COVERED |
 | MUST rechazar key con caracteres especiales | `src/lib/validation.test.ts` | `"should reject keys with special characters"` | COVERED |
@@ -180,3 +185,4 @@ interface Portfolio {
 | 2026-04-14 | Spec inicial creada |
 | 2026-10-03 | Nueva `validatePortfolioName`, reutilizada por `validatePortfolio` (mismos mensajes de error) |
 | 2026-12-14 | `validateModel` respeta `aiSettings.restrictModels`: con `false` acepta cualquier ID de Gemini con formato seguro (nuevo `MAX_MODEL_LENGTH` e invariante `[SENTINEL]`) |
+| 2026-12-27 | `validatePortfolioName` acepta `/`, `_` y `–`: rechazaba 52 de los 112 portafolios reales |

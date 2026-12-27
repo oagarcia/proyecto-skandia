@@ -85,7 +85,7 @@ Usa el checklist de `.github/pull_request_template.md` con honestidad: solo marc
 
 ## Qué NO hacer
 
-- No modifiques `pdf-scraper.ts` o cualquier lógica que interactúe con `portal.skandia.com.co` sin revisar antes el spec `pdf-scraper.spec.md` — tiene invariantes `[SENTINEL]` sobre SSRF, DoS y disclosure de datos.
+- No modifiques `skandia-funds.ts`, `pdf-scraper.ts` o cualquier lógica que llame a la API de Skandia sin revisar antes las specs `skandia-funds.spec.md` y `pdf-scraper.spec.md` — tienen invariantes `[SENTINEL]` sobre SSRF, DoS y disclosure de datos.
 - No agregues `ignoreHTTPSErrors: true` ni desactives verificación TLS en Puppeteer (ver `.jules/sentinel.md`, aprendizaje del 2025-04-16).
 - No inyectes contenido externo (noticias scrapeadas, texto de terceros) directamente en prompts de Gemini sin aislarlo en tags como `<noticias_externas>` (prompt injection indirecto, ver `.jules/sentinel.md`).
 

@@ -20,21 +20,19 @@ export interface Portfolio {
 
 interface Funds {
   portfolios: Portfolio[];
-  /** The portal failed and `portfolios` is made-up data: never recommend with it */
-  isMock: boolean;
   loading: boolean;
   error: string | null;
   fetchData: () => Promise<void>;
 }
 
-type FundsResult = { portfolios: Portfolio[]; isMock: boolean } | { error: string };
+type FundsResult = { portfolios: Portfolio[] } | { error: string };
 
 /** Never rejects: failures come back as `error` */
 async function requestFunds(): Promise<FundsResult> {
   try {
     const res = await fetch('/api/skandia');
     const json = await res.json();
-    if (json.success) return { portfolios: json.data, isMock: json.isMock === true };
+    if (json.success) return { portfolios: json.data };
     return { error: 'No se pudo cargar la información. Intente nuevamente.' };
   } catch (e) {
     console.error(e);
@@ -44,10 +42,9 @@ async function requestFunds(): Promise<FundsResult> {
 
 const FundsContext = createContext<Funds | null>(null);
 
-/** Lives in the root layout: reading the portal is slow, so changing section must not repeat it. */
+/** Lives in the root layout: changing section must not read the funds again. */
 export function FundsProvider({ children }: { children: React.ReactNode }) {
   const [portfolios, setPortfolios] = useState<Portfolio[]>([]);
-  const [isMock, setIsMock] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,7 +53,6 @@ export function FundsProvider({ children }: { children: React.ReactNode }) {
       setError(result.error);
     } else {
       setPortfolios(result.portfolios);
-      setIsMock(result.isMock);
     }
     setLoading(false);
   }, []);
@@ -72,7 +68,7 @@ export function FundsProvider({ children }: { children: React.ReactNode }) {
     requestFunds().then(applyFunds);
   }, [applyFunds]);
 
-  return <FundsContext value={{ portfolios, isMock, loading, error, fetchData }}>{children}</FundsContext>;
+  return <FundsContext value={{ portfolios, loading, error, fetchData }}>{children}</FundsContext>;
 }
 
 export function useFunds(): Funds {

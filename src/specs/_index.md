@@ -37,7 +37,8 @@ Estado de cobertura de Specification-Driven Development en el proyecto Skandia I
 | Ruta | Spec | Estado spec | Tests unitarios |
 |------|------|-------------|-----------------|
 | `api/analyze/route.ts` | [analyze-route.spec.md](api/analyze-route.spec.md) | ACTIVE | `route.test.ts` (parcial: noticias de Yahoo Finance) |
-| `api/skandia/route.ts` | [skandia-route.spec.md](api/skandia-route.spec.md) | ACTIVE | *(requiere Next.js runtime)* |
+| `api/skandia/route.ts` | [skandia-route.spec.md](api/skandia-route.spec.md) | ACTIVE | `route.test.ts` |
+| `api/skandia/series/route.ts` | [skandia-series-route.spec.md](api/skandia-series-route.spec.md) | ACTIVE | `route.test.ts` |
 | `api/models/route.ts` | [models-route.spec.md](api/models-route.spec.md) | ACTIVE | *(requiere Next.js runtime)* |
 | `api/harvest/route.ts` | [harvest-route.spec.md](api/harvest-route.spec.md) | ACTIVE | `route.test.ts` |
 | `api/harvest/notifications/route.ts` | [harvest-notifications-route.spec.md](api/harvest-notifications-route.spec.md) | ACTIVE | `route.test.ts` |

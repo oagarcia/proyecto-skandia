@@ -11,6 +11,8 @@ import { aiSettings } from '@/config/ai-settings';
 // Regex for safe text: Alphanumeric, spaces, common punctuation, Spanish accents.
 // Explicitly rejects newlines and other control characters to prevent prompt injection.
 const SAFE_TEXT_REGEX = /^[a-zA-Z0-9 .,\-\(\)'&%+\áéíóúÁÉÍÓÚñÑüÜ]+$/;
+// 🛡️ SENTINEL: Names also allow "/", "_" and "–", which real Skandia funds use. Still no newlines, quotes or <>.
+const SAFE_NAME_REGEX = /^[a-zA-Z0-9 .,\-()'&%+áéíóúÁÉÍÓÚñÑüÜ/_–]+$/;
 
 export interface Portfolio {
   name: string;
@@ -32,7 +34,7 @@ export function validatePortfolioName(name: unknown): { valid: boolean; error?: 
   if (name.length > MAX_NAME_LENGTH) {
     return { valid: false, error: `Name exceeds max length of ${MAX_NAME_LENGTH}` };
   }
-  if (!SAFE_TEXT_REGEX.test(name)) {
+  if (!SAFE_NAME_REGEX.test(name)) {
     return { valid: false, error: 'Name contains invalid characters' };
   }
   return { valid: true };
