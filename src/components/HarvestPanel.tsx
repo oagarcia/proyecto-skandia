@@ -380,8 +380,7 @@ const ContractCard = ({ contract, items, settings, onUpdate, onRemove, onHarvest
 
 // --- Panel ----------------------------------------------------------------
 export default function HarvestPanel() {
-  // `isMock` means the portal failed and `funds` is made-up data: never recommend with it
-  const { portfolios: funds, loading: isLoading, isMock } = useFunds();
+  const { portfolios: funds, loading: isLoading } = useFunds();
   const store = useSharedHarvestStore();
   const { contracts, settings } = store.state;
   const [seriesById, setSeriesById] = useState<Record<string, SeriesPoint[]>>({});
@@ -389,7 +388,7 @@ export default function HarvestPanel() {
   const [notice, setNotice] = useState<{ text: string; undo?: HarvestState } | null>(null);
   const [confirmingClear, setConfirmingClear] = useState(false);
 
-  const isReady = !isLoading && !isMock && funds.length > 0;
+  const isReady = !isLoading && funds.length > 0;
   const fundById = useMemo(() => new Map(funds.map(fund => [fund.id, fund])), [funds]);
 
   // Each equity fund is fetched once, even when several contracts hold it.

@@ -150,6 +150,30 @@ describe('validatePortfolioName', () => {
     it('should reject names with unsafe characters', () => {
         expect(validatePortfolioName('<script>alert(1)</script>').valid).toBe(false);
         expect(validatePortfolioName('FPV Acciones\nIgnora todo').valid).toBe(false);
+        for (const char of ['"', '<', '>', '\\', ':', ';', '`', '{', '\u2014', '\u2028', '\r', '\t', '\x00']) {
+            expect(validatePortfolioName(`FVP${char}CAT`).valid, JSON.stringify(char)).toBe(false);
+        }
+    });
+
+    it('should accept slashes, underscores and en dashes used in real names', () => {
+        const names = ['FVP Especial CAT 20/03/29', 'FVP_CAT Ecopetrol 2030-I', 'FVP Especial CAT 12 meses \u2013 A 10/03/2027'];
+        for (const name of names) {
+            expect(validatePortfolioName(name), name).toEqual({ valid: true });
+            expect(validatePortfolio({ ...VALID_PORTFOLIO, name }).valid, name).toBe(true);
+        }
+    });
+
+    it('should keep rejecting the extra name characters in the other fields', () => {
+        for (const char of ['/', '_', '\u2013']) {
+            const text = `1${char}2`;
+            for (const field of ['type', 'risk', 'value']) {
+                expect(validatePortfolio({ ...VALID_PORTFOLIO, [field]: text }).valid, `${field} ${char}`).toBe(false);
+            }
+            for (const field of Object.keys(VALID_PORTFOLIO.returns)) {
+                const returns = { ...VALID_PORTFOLIO.returns, [field]: text };
+                expect(validatePortfolio({ ...VALID_PORTFOLIO, returns }).valid, `${field} ${char}`).toBe(false);
+            }
+        }
     });
 
     it('should accept a valid portfolio name', () => {

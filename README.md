@@ -7,8 +7,8 @@ Aplicación web de inteligencia financiera y monitoreo en tiempo real para los p
 ## 🚀 Características Principales
 
 - **Monitoreo & Scraping en Tiempo Real**:
-  - Extracción automatizada de rentabilidades (diaria, mensual, 6 meses, anual YTD) directamente del portal oficial de Skandia Colombia.
-  - Scraping de Fichas Técnicas oficiales (PDF) por portafolio y extracción automática de las principales composiciones/activos (*holdings*).
+  - Extracción automatizada de rentabilidades (diaria, mensual, 6 meses, anual YTD) directamente de la API de rentabilidades de Skandia Colombia.
+  - Descarga de Fichas Técnicas oficiales (PDF) por portafolio y extracción automática de las principales composiciones/activos (*holdings*).
   - Contextualización de noticias de mercado en tiempo real a través de **Yahoo Finance** y fallback dinámico a **Google News**.
 
 - **Análisis Financiero con IA Generativa (Google Gemini)**:
@@ -60,7 +60,7 @@ src/
 │   ├── api/
 │   │   ├── analyze/       # Endpoint de análisis financiero con Gemini, PDFs y noticias
 │   │   ├── models/        # Validación y lista de modelos Gemini disponibles
-│   │   └── skandia/       # Scraping de rentabilidades y series históricas
+│   │   └── skandia/       # Rentabilidades y series históricas
 │   ├── globals.css        # Estilos globales Tailwind CSS v4
 │   ├── layout.tsx         # Layout principal: header con el menú y datos de fondos compartidos
 │   └── page.tsx           # Página de inicio pública (Ranking, Explorador, Modales)
@@ -74,6 +74,7 @@ src/
     ├── pdf-parser.ts      # Extractor de activos/holdings desde buffer PDF
     ├── pdf-scraper.ts     # Obtención automatizada de fichas técnicas PDF
     ├── rate-limit.ts      # Control de tasa de peticiones e IP LRU eviction
+    ├── skandia-funds.ts   # Cliente de la API de rentabilidades de Skandia (catálogo y series)
     ├── validation.ts      # Validadores estrictos para llaves, fechas e insumos
     └── yahoo-finance.ts   # Extractor concurrente limitado (p-limit) para Yahoo Finance
 ```
@@ -157,5 +158,5 @@ pnpm start
 
 ## 🛡️ Notas de Mantenimiento y Seguridad
 
-- **Monitoreo del Portal Skandia**: La estructura del portal de Skandia (`portal.skandia.com.co`) se escanea a través de los adaptadores en `src/app/api/skandia/route.ts` y `src/lib/pdf-scraper.ts`. En caso de cambios en la interfaz o selectores de la plataforma externa, actualiza dichos selectores.
+- **API de Skandia**: Los datos vienen de la API que usa `https://www.skandia.co/rentabilidades`, que no está documentada y puede cambiar. Todas las llamadas pasan por `src/lib/skandia-funds.ts`. Si deja de responder, busca el host nuevo en el iframe de esa página y cambia `SKANDIA_ORIGIN`.
 - **Límites de Concurrencia & Tiempos de Espera**: Para evitar saturación de memoria o bloqueos IP por scrapers, las llamadas de scraping utilizan un límite de concurrencia controlled (`p-limit`) e incluyen un `AbortSignal.timeout` o tiempo de espera explícito (`timeout: 30000`).

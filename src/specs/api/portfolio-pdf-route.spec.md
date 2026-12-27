@@ -2,7 +2,7 @@
 
 **Archivo:** `src/app/api/portfolio-pdf/route.ts`
 **Creada:** 2026-10-03
-**Última revisión:** 2026-10-03
+**Última revisión:** 2026-12-27
 **Estado:** ACTIVE
 
 ## Propósito
@@ -42,9 +42,9 @@ El cliente construye la URL con `buildPortfolioPdfEndpointUrl` (`src/lib/portfol
 - MUST responder `500` con mensaje genérico si ocurre una excepción
 
 **Invariantes de seguridad:**
-- `[SENTINEL]` Rate limit de 20 req/min por IP: cada request descarga hasta dos PDFs del portal.
-- `[SENTINEL]` `validatePortfolioName` (allow-list `SAFE_TEXT_REGEX`, máx. 100 chars) antes de tocar el portal.
-- `[SENTINEL]` `X-Content-Type-Options: nosniff` evita que el navegador interprete el cuerpo como HTML si el portal devolviera otra cosa.
+- `[SENTINEL]` Rate limit de 20 req/min por IP: cada request descarga hasta dos PDFs de Skandia.
+- `[SENTINEL]` `validatePortfolioName` (allow-list de caracteres, máx. 100 chars) antes de llamar a Skandia.
+- `[SENTINEL]` `X-Content-Type-Options: nosniff` evita que el navegador interprete el cuerpo como HTML si Skandia devolviera otra cosa.
 - `[SENTINEL]` El nombre de archivo de `Content-Disposition` viene de `getPdfFileName` (saneado), previene header injection.
 - Errores internos retornan mensaje genérico, sin stack traces.
 
@@ -67,3 +67,4 @@ El cliente construye la URL con `buildPortfolioPdfEndpointUrl` (`src/lib/portfol
 | Fecha | Cambio |
 |-------|--------|
 | 2026-10-03 | Spec inicial creada |
+| 2026-12-27 | Textos: los PDFs vienen de la nueva API de Skandia (sin cambio de contrato) |
