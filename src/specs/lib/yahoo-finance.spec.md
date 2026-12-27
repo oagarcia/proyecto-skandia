@@ -2,34 +2,61 @@
 
 **Archivo:** `src/lib/yahoo-finance.ts`
 **Creada:** 2026-04-14
-**Última revisión:** 2026-04-14
+**Última revisión:** 2026-12-27
 **Estado:** ACTIVE
 
 ## Propósito
 
-Wrapper sobre Yahoo Finance para obtener noticias financieras relacionadas con los holdings de un portafolio. Valida las URLs retornadas por Yahoo para prevenir ataques SSRF antes de hacer fetch de su contenido.
+Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbolos de mercado, usando Puppeteer. El resultado se incluye como contexto en el prompt de Gemini, así que nunca debe contener textos de error que puedan leerse como noticias.
 
 ## Dependencias
 
-- `@/config/yahoo-finance-settings` — mapeo de nombre de portafolio a símbolos de mercado (tickers)
+- `./browser` — `getBrowser()`, factory de Puppeteer Browser
+- `@/config/yahoo-finance-settings` — `settings.maxNewsToAnalyze` (el mapeo portafolio → símbolos lo resuelve `/api/analyze`, no este módulo)
+- `p-limit` — límite de concurrencia
+- `puppeteer-core` — tipos de Browser
 
 ---
 
 ## API Pública
 
-### `getYahooFinanceNews(portfolioName: string): Promise<string>`
+### `fetchYahooFinanceDataForSymbols(symbols: string[], browserInstance?: Browser): Promise<string>`
 
-**Descripción:** Busca noticias en Yahoo Finance para los símbolos de mercado asociados al portafolio dado.
+**Descripción:** Retorna un texto en markdown con un bloque por símbolo (precio, cambio, fuente y noticias).
 
 **Postcondiciones:**
-- MUST retornar string con noticias formateadas en markdown, o string vacío si no hay noticias
-- MUST validar cada URL de noticia antes de hacer fetch de su contenido
-- MUST rechazar URLs que no cumplan el contrato: hostname `finance.yahoo.com` y pathname comenzando con `/news/` o `/m/`
-- MUST retornar string vacío (no lanzar) si el portafolio no tiene símbolos configurados
-- En caso de error de red o fetch, MUST retornar string vacío sin lanzar excepción
+
+*Resultado:*
+- MUST retornar los bloques de los símbolos obtenidos, en el orden de `symbols`, separados por salto de línea
+- MUST identificar cada bloque con su símbolo y un enlace `[Fuente Yahoo Finance](<url de la cotización>)`
+- MUST omitir los símbolos que fallen y conservar los demás; el resultado no incluye ningún texto sobre el fallo
+- MUST retornar string vacío si fallan todos los símbolos, sin lanzar excepción
+- MUST retornar string vacío si `symbols` está vacío, sin lanzar un browser
+- MUST retornar string vacío si no se puede lanzar el browser, sin lanzar excepción
+
+*Noticias:*
+- MUST incluir como máximo `settings.maxNewsToAnalyze` noticias por símbolo
+- MUST abrir solo los artículos cuya URL tenga hostname `finance.yahoo.com` y pathname que empiece por `/news/` o `/m/`; las demás noticias se descartan, incluidas las URLs malformadas
+- MUST conservar el símbolo y sus demás noticias si falla la carga de un artículo
+
+*Manejo de browser:*
+- MUST lanzar un browser si no se provee `browserInstance`, uno solo para todos los símbolos
+- MUST cerrar el browser propio al terminar (éxito o error), pero NO cerrar el externo
+- MUST procesar como máximo 3 símbolos a la vez
+
+**Un símbolo "falla"** cuando no se puede abrir su página, navegar a su cotización o extraer sus datos. Que no haya precio (`N/A`) o noticias no es un fallo.
 
 **Invariantes de seguridad:**
-- `[SENTINEL]` Validación de URLs antes de fetch: solo se permiten URLs de `finance.yahoo.com` con rutas `/news/*` o `/m/*`. Esto previene que respuestas de Yahoo contengan URLs maliciosas que apunten a servidores internos (SSRF) o dominios atacantes.
+- `[SENTINEL]` Validar la URL de cada noticia antes de abrirla previene SSRF: los enlaces provienen de una página externa y podrían apuntar a servidores internos o de un atacante.
+- `[SENTINEL]` Codificar el símbolo con `encodeURIComponent` al construir la URL evita que altere la ruta o el host.
+- `[SENTINEL]` Los detalles de los errores solo van al log del servidor; nunca al resultado, que termina en el prompt y en la respuesta al usuario.
+
+### `fetchYahooFinanceData(symbol: string, browserInstance?: Browser): Promise<string>`
+
+**Descripción:** Atajo para un solo símbolo.
+
+**Postcondiciones:**
+- MUST comportarse igual que `fetchYahooFinanceDataForSymbols([symbol], browserInstance)`
 
 ---
 
@@ -37,13 +64,40 @@ Wrapper sobre Yahoo Finance para obtener noticias financieras relacionadas con l
 
 | Regla | Archivo de test | Nombre del test | Estado |
 |-------|-----------------|-----------------|--------|
-| MUST validar URLs de Yahoo Finance (anti-SSRF) | `tests/test-ssrf.test.ts` | `"should validate proper URLs and reject SSRF attempts"` | COVERED |
-| MUST retornar string vacío para portafolios sin símbolos | *(pendiente)* | — | MISSING |
-| Fetch de noticias reales de Yahoo | *(integración)* | — | N/A |
+| MUST retornar los bloques en el orden de `symbols`, separados por salto de línea | `src/lib/yahoo-finance.test.ts` | `"should return the blocks in the order of symbols separated by a newline"` | COVERED |
+| MUST identificar cada bloque con su símbolo y enlace a la fuente | `src/lib/yahoo-finance.test.ts` | `"should identify each block with its symbol and a source link to its quote"` | COVERED |
+| MUST omitir los símbolos que fallen y conservar los demás | `src/lib/yahoo-finance.test.ts` | `"should omit a symbol whose navigation fails and keep the others"`, `"should omit a symbol whose data extraction fails and keep the others"`, `"should omit a symbol whose page cannot be opened and keep the others"` | COVERED |
+| MUST retornar string vacío si fallan todos los símbolos | `src/lib/yahoo-finance.test.ts` | `"should return an empty string when page creation fails for all symbols"`, `"should return an empty string when navigation fails for all symbols"`, `"should return an empty string when data extraction fails for all symbols"` | COVERED |
+| MUST retornar string vacío si `symbols` está vacío, sin lanzar un browser | `src/lib/yahoo-finance.test.ts` | `"should return an empty string without launching a browser when symbols is empty"` | COVERED |
+| MUST retornar string vacío si no se puede lanzar el browser | `src/lib/yahoo-finance.test.ts` | `"should return an empty string when the browser cannot be launched"` | COVERED |
+| Sin precio o sin noticias no es un fallo | `src/lib/yahoo-finance.test.ts` | `"should keep a symbol without price or news"` | COVERED |
+| MUST incluir como máximo `settings.maxNewsToAnalyze` noticias por símbolo | `src/lib/yahoo-finance.test.ts` | `"should include at most maxNewsToAnalyze news per symbol (5)"`, `"should include at most maxNewsToAnalyze news per symbol (2)"` | COVERED |
+| MUST abrir solo artículos de `finance.yahoo.com` bajo `/news/` o `/m/` (`[SENTINEL]` SSRF) | `src/lib/yahoo-finance.test.ts` | `"should open articles under /news/ and /m/ and include them"`, `"should not open or include news with the disallowed URL "%s""` | COVERED |
+| MUST conservar el símbolo y sus demás noticias si falla un artículo | `src/lib/yahoo-finance.test.ts` | `"should keep the symbol and its other news when an article navigation fails"`, `"should keep the symbol and its other news when an article extraction fails"` | COVERED |
+| MUST lanzar un solo browser si no se provee `browserInstance` | `src/lib/yahoo-finance.test.ts` | `"should launch a single browser for all symbols when none is provided"` | COVERED |
+| MUST cerrar el browser propio (éxito o error) | `src/lib/yahoo-finance.test.ts` | `"should close its own browser after success"`, `"should close its own browser after failure"` | COVERED |
+| MUST NOT cerrar el browser externo | `src/lib/yahoo-finance.test.ts` | `"should use an external browser without closing it after success"`, `"should use an external browser without closing it after failure"` | COVERED |
+| MUST procesar como máximo 3 símbolos a la vez | `src/lib/yahoo-finance.test.ts` | `"should process at most 3 symbols at a time"` | COVERED |
+| `[SENTINEL]` Codificar el símbolo en la URL | `src/lib/yahoo-finance.test.ts` | `"should encode the symbol so it cannot alter the quote URL"` | COVERED |
+| `[SENTINEL]` Detalles de errores solo en el log | `src/lib/yahoo-finance.test.ts` | `"should log error details on the server without including them in the result"` | COVERED |
+| `fetchYahooFinanceData` MUST comportarse igual que con `[symbol]` | `src/lib/yahoo-finance.test.ts` | `"should behave like fetchYahooFinanceDataForSymbols with one symbol on success"`, `"should behave like fetchYahooFinanceDataForSymbols with one symbol on failure"`, `"should launch and close its own browser when none is provided"`, `"should return an empty string when the browser cannot be launched"` | COVERED |
 
 ---
 
 ## Gaps y decisiones pendientes
 
-<!-- GAP: El test de SSRF en test-ssrf.test.ts verifica la función de validación inline, no la función exportada del módulo. Si se refactoriza la validación, el test no detectaría la regresión automáticamente. -->
 <!-- GAP: No hay rate limiting para las peticiones a Yahoo Finance. En análisis de muchos portafolios en paralelo, Yahoo podría bloquear la IP del servidor. -->
+<!-- GAP: La URL se valida antes de navegar, pero no se revalidan las redirecciones que siga el browser. -->
+<!-- GAP: La validación no exige `https:`; una URL `http://finance.yahoo.com/news/...` se acepta. -->
+<!-- GAP: Los selectores del DOM de Yahoo son frágiles. Si cambian, el bloque sale con precio `N/A` y sin noticias, y no cuenta como fallo, así que no se recurre a Google News. -->
+<!-- GAP: El filtro de anuncios descarta cualquier título que contenga "Ad", incluidos los de empresas como "Adobe". -->
+
+---
+
+## Historial de cambios
+
+| Fecha | Cambio |
+|-------|--------|
+| 2026-04-14 | Spec inicial creada |
+| 2026-12-27 | Se reemplaza `getYahooFinanceNews`, que nunca existió, por la API real. Cambio de comportamiento: los símbolos que fallan se omiten y el fallo total retorna string vacío en lugar de un mensaje de error |
+| 2026-12-27 | Tests unitarios sobre las funciones exportadas; reemplazan `tests/test-ssrf.test.ts`, que probaba una copia de la validación de URLs |

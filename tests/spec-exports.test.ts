@@ -8,9 +8,7 @@ const ROOT = path.resolve(__dirname, '..');
 const SPECS_DIR = path.join(ROOT, 'src/specs');
 
 // Desfases conocidos. Al corregir una spec hay que quitarla de aquí: el test lo exige.
-const KNOWN_MISMATCHES: Record<string, string[]> = {
-    'lib/yahoo-finance.spec.md': ['getYahooFinanceNews'],
-};
+const KNOWN_MISMATCHES: Record<string, string[]> = {};
 
 const specs = (fs.readdirSync(SPECS_DIR, { recursive: true }) as string[])
     .map(file => file.split(path.sep).join('/'))

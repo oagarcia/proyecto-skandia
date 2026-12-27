@@ -91,11 +91,11 @@ export async function POST(request: Request) {
             // Check Yahoo Promise Result
             if (yahooPromise) {
                 const yahooResult = await yahooPromise;
-                if (!yahooResult.startsWith("Error")) {
+                if (yahooResult) {
                     newsContext = yahooResult;
                     newsSourceLabel = "FUENTE: YAHOO FINANCE (Configuración Específica)";
                 } else {
-                    console.warn('[Analyze API] Yahoo Finance fetch failed/error, falling back to Google News:', yahooResult);
+                    console.warn('[Analyze API] Yahoo Finance returned no data, falling back to Google News.');
                 }
             }
 

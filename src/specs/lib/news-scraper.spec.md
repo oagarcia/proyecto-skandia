@@ -56,7 +56,7 @@ Busca noticias recientes en Google News para un query dado, usando Puppeteer par
 
 | Regla | Archivo de test | Nombre del test | Estado |
 |-------|-----------------|-----------------|--------|
-| MUST truncar query > 200 chars | `src/lib/news-scraper.test.ts` | `"should truncate queries over 200 characters and continue"` | COVERED |
+| MUST truncar query > 200 chars | `src/lib/news-scraper.test.ts` | `"should truncate queries over 200 characters and continue"`, `"should not truncate queries of exactly 200 characters"` | COVERED |
 | MUST retornar error message para query vacío | `src/lib/news-scraper.test.ts` | `"should return error message for empty query (after potential truncation)"` | COVERED |
 | MUST construir la URL con `URLSearchParams` | `src/lib/news-scraper.test.ts` | `"should encode the query so it cannot alter the search URL"` | COVERED |
 | MUST incluir `tbm=nws`, `hl=en`, `gl=US`, `tbs=qdr:m` | `src/lib/news-scraper.test.ts` | `"should include the required Google News search parameters"` | COVERED |
@@ -82,3 +82,4 @@ Busca noticias recientes en Google News para un query dado, usando Puppeteer par
 |-------|--------|
 | 2026-04-14 | Spec inicial creada |
 | 2026-12-27 | Tests unitarios para URL, ciclo de vida del browser y errores de Puppeteer; se registran como MISSING el formato markdown y el límite de 5 noticias. Sin cambios de reglas |
+| 2026-12-27 | El test de truncado verifica el largo y contenido de `q` en la URL navegada (antes pasaba sin truncado) e incluye el límite exacto de 200. Sin cambios de reglas |

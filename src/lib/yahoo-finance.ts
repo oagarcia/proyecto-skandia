@@ -17,8 +17,11 @@ import pLimit from 'p-limit';
 const CONCURRENCY_LIMIT = 3;
 const symbolLimit = pLimit(CONCURRENCY_LIMIT);
 
-// Function to fetch data for multiple symbols using a single browser instance
+// Fetches data for multiple symbols using a single browser instance.
+// Failed symbols are omitted; returns '' when there is nothing to report.
 export async function fetchYahooFinanceDataForSymbols(symbols: string[], browserInstance?: Browser): Promise<string> {
+    if (symbols.length === 0) return '';
+
     let browser = browserInstance;
     let ownBrowser = false;
 
@@ -35,11 +38,11 @@ export async function fetchYahooFinanceDataForSymbols(symbols: string[], browser
         const promises = symbols.map(symbol => symbolLimit(() => fetchYahooDataWithBrowser(browser!, symbol)));
         const results = await Promise.all(promises);
 
-        return results.join('\n');
+        return results.filter(result => result !== null).join('\n');
     } catch (error: unknown) {
         console.error('[Yahoo Finance] Error in shared browser session:', error);
-        // SENTINEL: Do not leak detailed error messages
-        return `Error fetching data for symbols: An internal error occurred.`;
+        // 🛡️ SENTINEL: Error details stay in the server log. The result ends up in the Gemini prompt.
+        return '';
     } finally {
         if (ownBrowser && browser) await browser.close();
     }
@@ -51,7 +54,8 @@ export async function fetchYahooFinanceData(symbol: string, browserInstance?: Br
 }
 
 
-async function fetchYahooDataWithBrowser(browser: Browser, symbol: string): Promise<string> {
+// Returns null when the symbol fails, so the caller can omit it.
+async function fetchYahooDataWithBrowser(browser: Browser, symbol: string): Promise<string | null> {
     // SENTINEL: Use the URL interface to safely construct paths, avoiding potential
     // manipulation that could break the URL structure or lead to SSRF if abused.
     const urlObj = new URL(`https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}/`);
@@ -205,8 +209,8 @@ async function fetchYahooDataWithBrowser(browser: Browser, symbol: string): Prom
     } catch (error: unknown) {
         if (page && !page.isClosed()) await page.close().catch(() => {});
         console.error(`[Yahoo Finance] Error scraping ${symbol}:`, error);
-        // SENTINEL: Do not leak detailed error messages
-        return `Error recuperando información para ${symbol}: An internal error occurred.`;
+        // 🛡️ SENTINEL: Error details stay in the server log. The result ends up in the Gemini prompt.
+        return null;
     }
 }
 

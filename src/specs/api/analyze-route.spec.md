@@ -2,7 +2,7 @@
 
 **Archivo:** `src/app/api/analyze/route.ts`
 **Creada:** 2026-04-14
-**Última revisión:** 2026-12-14
+**Última revisión:** 2026-12-27
 **Estado:** ACTIVE
 
 ## Propósito
@@ -53,6 +53,10 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 - `getPortfolioPdf()` ya no usa el browser compartido (descarga solo por HTTP, ver `pdf-scraper.spec.md`); el browser compartido se usa para Yahoo Finance y Google News
 - MUST retornar en `pdfUrl` el PDF embebido como `data:` URL construido con `buildPdfDataUrl` (`src/lib/portfolio-pdf-link.ts`), o `null` si no se obtuvo el PDF
 
+**Lógica de noticias (Yahoo Finance):**
+- Si el portafolio tiene símbolos configurados y Yahoo Finance retorna contenido, MUST usarlo como fuente de noticias
+- Si retorna string vacío (fallaron todos los símbolos), MUST recurrir a Google News
+
 **Lógica de noticias (Google News):**
 - Extrae holdings del PDF → genera queries de noticias por holding
 - Si hay noticias: las incluye en el prompt
@@ -85,7 +89,13 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 
 ## Test Coverage
 
-> Las rutas API requieren Next.js runtime. Se verifican por tests unitarios de sus dependencias.
+| Regla | Archivo de test | Nombre del test | Estado |
+|-------|-----------------|-----------------|--------|
+| MUST usar Yahoo Finance como fuente de noticias si retorna contenido | `src/app/api/analyze/route.test.ts` | `"should use Yahoo Finance as the news source when it returns regular content"`, `"should use Yahoo Finance as the news source when it returns content starting with "Error""` | COVERED |
+| MUST recurrir a Google News si Yahoo Finance retorna string vacío | `src/app/api/analyze/route.test.ts` | `"should fall back to Google News when Yahoo Finance returns an empty string (without holdings)"`, `"should fall back to Google News when Yahoo Finance returns an empty string (with PDF holdings)"` | COVERED |
+| Demás reglas MUST de la ruta | — | — | MISSING |
+
+> El resto de la ruta solo se verifica por los tests unitarios de sus dependencias.
 
 | Dependencia validada | Estado |
 |---------------------|--------|
@@ -115,3 +125,5 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | 2026-04-14 | Spec inicial creada |
 | 2026-10-03 | Se documenta `pdfUrl` (data URL vía `buildPdfDataUrl`) y `modelUsed` en la respuesta 200; `getPortfolioPdf` ya no recibe el browser compartido |
 | 2026-12-14 | La validación de `model` respeta `aiSettings.restrictModels` (ver `validation.spec.md`) |
+| 2026-12-27 | Yahoo Finance indica el fallo con string vacío, ya no con un texto que empieza por "Error" |
+| 2026-12-27 | Tests de la ruta para la lógica de noticias de Yahoo Finance; se registran como MISSING las demás reglas MUST. Sin cambios de reglas |
