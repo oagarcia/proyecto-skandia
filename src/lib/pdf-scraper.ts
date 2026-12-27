@@ -60,6 +60,25 @@ export async function getPortfolioPdf(portfolioName: string): Promise<{ pdfBase6
     return { pdfBase64: result.buffer.toString('base64'), pdfUrl: result.url };
 }
 
+/** Reads the body, or cancels it and returns null as soon as it exceeds `maxBytes`. */
+async function readBody(response: Response, maxBytes: number): Promise<Buffer | null> {
+    if (!response.body) return Buffer.alloc(0);
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return Buffer.concat(chunks);
+        total += value.byteLength;
+        // 🛡️ SENTINEL: Measured while reading, because Content-Length may be missing (memory exhaustion).
+        if (total > maxBytes) {
+            await reader.cancel();
+            return null;
+        }
+        chunks.push(value);
+    }
+}
+
 async function fetchPdfForPeriod(period: string, params: PdfParams): Promise<{ buffer: Buffer, url: string } | null> {
     // 🛡️ SENTINEL: URLSearchParams prevents SSRF / malformed URLs from the catalog values.
     const path = `/api/fichas-tecnicas?${new URLSearchParams({
@@ -78,13 +97,12 @@ async function fetchPdfForPeriod(period: string, params: PdfParams): Promise<{ b
         }
 
         // 🛡️ SENTINEL: Cap the PDF size to prevent memory exhaustion from oversized responses.
-        const isTooLarge = (bytes: number) => bytes > MAX_PDF_BYTES;
-        if (isTooLarge(Number(response.headers.get('content-length')))) {
+        if (Number(response.headers.get('content-length')) > MAX_PDF_BYTES) {
             console.warn(`[PDF Scraper] PDF for period ${period} exceeds ${MAX_PDF_BYTES} bytes.`);
             return null;
         }
-        const buffer = Buffer.from(await response.arrayBuffer());
-        if (isTooLarge(buffer.length)) {
+        const buffer = await readBody(response, MAX_PDF_BYTES);
+        if (!buffer) {
             console.warn(`[PDF Scraper] PDF for period ${period} exceeds ${MAX_PDF_BYTES} bytes.`);
             return null;
         }

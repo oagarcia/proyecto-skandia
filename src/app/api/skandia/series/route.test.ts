@@ -82,6 +82,17 @@ describe('GET /api/skandia/series', () => {
         expect(fetchUnitSeries).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ['impossible start date', 'P0_31-11-2026_05-12-2026'],
+        ['impossible end date', 'P0_01-02-2026_29-02-2026'],
+        ['inverted range', 'P0_01-03-2026_28-02-2026'],
+    ])('should return 400 for an impossible date or an inverted range: %s', async (_, period) => {
+        const res = await GET(request({ id: 'TEST01', period }));
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ success: false, error: expect.any(String) });
+        expect(fetchUnitSeries).not.toHaveBeenCalled();
+    });
+
     it('should return a generic 502 when Skandia fails', async () => {
         vi.mocked(fetchUnitSeries).mockRejectedValue(new Error('boom: internal detail'));
         const res = await GET(request({ id: 'TEST01', period: 'P4' }));

@@ -128,7 +128,7 @@ describe('fetchPortfolios', () => {
       value: '101.678',
       unitValue: 123.45,
       risk: 'Agresivo',
-      returns: { daily: '0.12%', monthly: '-1.23%', sixMonths: '5.26%', yearly: '12.00%' },
+      returns: { daily: '0.123%', monthly: '-1.234%', sixMonths: '5.256533%', yearly: '12%' },
     }]);
   });
 
@@ -149,7 +149,7 @@ describe('fetchPortfolios', () => {
       value: '0',
       unitValue: 0,
       risk: 'Unknown',
-      returns: { daily: '0.00%', monthly: '0.00%', sixMonths: '0.00%', yearly: '0.00%' },
+      returns: { daily: '0%', monthly: '0%', sixMonths: '0%', yearly: '0%' },
     };
     const minimal = { id: 'TEST01', longName: 'Fondo TEST01' };
     respondWith([category(product([minimal]))]);
@@ -171,14 +171,24 @@ describe('fetchPortfolios', () => {
     }
   });
 
-  it('should format returns with two decimals and never as negative zero', async () => {
+  it('should keep the exact returns without rounding', async () => {
     const { returns } = await onlyFund({
-      unitValueDay1: '-0.001',
-      unitValueDay30: 'N/A',
-      unitValueDay180: '',
-      unitValueDay365: '-0.0',
+      unitValueDay1: '-0.003261',
+      unitValueDay30: '5.256533',
+      unitValueDay180: '5.256534',
+      unitValueDay365: '123.456789',
     });
-    expect(returns).toEqual({ daily: '0.00%', monthly: '0.00%', sixMonths: '0.00%', yearly: '0.00%' });
+    expect(returns).toEqual({ daily: '-0.003261%', monthly: '5.256533%', sixMonths: '5.256534%', yearly: '123.456789%' });
+  });
+
+  it('should use 0% for non-numeric returns', async () => {
+    const { returns } = await onlyFund({
+      unitValueDay1: 'N/A',
+      unitValueDay30: '',
+      unitValueDay180: 'NaN',
+      unitValueDay365: null,
+    });
+    expect(returns).toEqual({ daily: '0%', monthly: '0%', sixMonths: '0%', yearly: '0%' });
   });
 
   it.each(BAD_CATALOGS)('should propagate the catalog error: %s', async (_, response) => {
@@ -214,6 +224,20 @@ describe('fetchFunds', () => {
   });
 });
 
+const IMPOSSIBLE_RANGES = [
+  'P0_31-11-2026_05-12-2026', // imposible la inicial
+  'P0_01-11-2026_31-11-2026', // imposible la final
+  'P0_29-02-2026_05-03-2026', // no bisiesto
+  'P0_01-02-2100_29-02-2100', // divisible por 100 pero no por 400
+  'P0_01-02-2028_30-02-2028',
+  'P0_00-01-2026_05-01-2026',
+  'P0_01-01-2026_32-01-2026',
+  'P0_01-00-2026_05-01-2026',
+  'P0_01-01-2026_01-13-2026',
+];
+// La segunda y la tercera parecen en orden si se comparan como texto DD-MM-YYYY.
+const INVERTED_RANGES = ['P0_02-01-2026_01-01-2026', 'P0_01-03-2026_28-02-2026', 'P0_01-01-2026_31-12-2025'];
+
 describe('parseSeriesPeriod', () => {
   it('should translate the fixed periods', () => {
     for (const [period, periodo] of [['P1', '1'], ['P2', '30'], ['P3', '180'], ['P4', '365']]) {
@@ -223,6 +247,26 @@ describe('parseSeriesPeriod', () => {
 
   it('should translate a custom date range', () => {
     expect(parseSeriesPeriod('P0_05-01-2026_28-02-2026')).toEqual({ periodo: '0', fechaIni: '05-01-2026', fechaFin: '28-02-2026' });
+  });
+
+  it('should return null for a range with an impossible date', () => {
+    for (const period of IMPOSSIBLE_RANGES) expect(parseSeriesPeriod(period), period).toBeNull();
+  });
+
+  it('should return null for an inverted range', () => {
+    for (const period of INVERTED_RANGES) expect(parseSeriesPeriod(period), period).toBeNull();
+  });
+
+  it('should accept same-day, leap-day and cross-month ranges', () => {
+    for (const [fechaIni, fechaFin] of [
+      ['05-01-2026', '05-01-2026'],
+      ['29-02-2028', '29-02-2028'],
+      ['29-02-2000', '01-03-2000'],
+      ['28-02-2026', '01-03-2026'],
+      ['31-12-2025', '01-01-2026'],
+    ]) {
+      expect(parseSeriesPeriod(`P0_${fechaIni}_${fechaFin}`)).toEqual({ periodo: '0', fechaIni, fechaFin });
+    }
   });
 
   it('should return null for any other period', () => {
@@ -258,6 +302,14 @@ describe('fetchUnitSeries', () => {
     }
     expect(fetchMock).not.toHaveBeenCalled();
     await expect(fetchUnitSeries('A'.repeat(50), 'P4')).resolves.toEqual({ var: 1, series });
+  });
+
+  it('should throw without calling the API for an impossible date or an inverted range', async () => {
+    respondWith({ var: 1, series });
+    for (const period of [...IMPOSSIBLE_RANGES, ...INVERTED_RANGES]) {
+      await expect(fetchUnitSeries('TEST01', period), period).rejects.toThrow();
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('should throw when the response is not OK', async () => {

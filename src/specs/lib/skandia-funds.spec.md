@@ -12,6 +12,7 @@
 ## Dependencias
 
 - `./harvest` — `parseSeries`
+- `./validation` — `isValidDate`
 
 ## API externa verificada (2026-12-27)
 
@@ -46,7 +47,7 @@ Reemplaza a `portal.skandia.com.co`, que ya no existe en DNS. No está documenta
 - MUST mapear `productName` → `category`, `longName` → `name`, `clasification` → `type` (`'Unknown'` si falta), `lastClose` → `unitValue` (número; `0` si no está publicado)
 - MUST mapear `profileRisk`: `'1'` → `'Conservador'`, `'2'` → `'Moderado'`, `'3'` → `'Agresivo'`, otro → `'Unknown'`
 - MUST formatear `fundValue` como `value`: redondeado a entero, con separador de miles es-CO (ej: `101678.41` → `'101.678'`), `'0'` si falta
-- MUST tomar `returns` de `unitValueDay1/30/180/365`, nunca de `day1/30/180/365`, con dos decimales y `%` (ej: `'5.256533'` → `'5.26%'`); `'0.00%'` si falta o no es numérico, y nunca `'-0.00%'`
+- MUST tomar `returns` de `unitValueDay1/30/180/365`, nunca de `day1/30/180/365`, con el valor numérico exacto, sin redondear, y `%` (ej: `'5.256533'` → `'5.256533%'`, `'-0.003261'` → `'-0.003261%'`); `'0%'` si falta o no es numérico. La UI redondea solo al mostrar, porque ordena y colorea con este valor
 - MUST propagar el error de `fetchCatalog`; nunca usa datos ficticios
 
 ### `fetchFunds(timeoutMs?: number): Promise<CatalogFund[]>`
@@ -62,7 +63,8 @@ Reemplaza a `portal.skandia.com.co`, que ya no existe en DNS. No está documenta
 **Postcondiciones:**
 - MUST traducir `P1`, `P2`, `P3`, `P4` a `periodo` `'1'`, `'30'`, `'180'`, `'365'`, con fechas vacías
 - MUST traducir `P0_DD-MM-YYYY_DD-MM-YYYY` a `periodo: '0'` con `fechaIni` y `fechaFin`, en ese orden y formato
-- MUST retornar `null` para cualquier otro valor. Solo revisa el formato: una fecha imposible o un rango invertido los rechaza la API, y `fetchUnitSeries` falla
+- MUST retornar `null` si alguna fecha del rango no existe (ej: `31-11-2026`) o si la inicial es posterior a la final; el mismo día en ambas es válido. La API no protege de esto: ante una fecha imposible ignora el rango y responde 200 con los últimos días
+- MUST retornar `null` para cualquier otro valor
 
 ### `fetchUnitSeries(fundId: string, period: string): Promise<UnitSeries>`
 
@@ -99,16 +101,19 @@ Reemplaza a `portal.skandia.com.co`, que ya no existe en DNS. No está documenta
 | `fetchPortfolios` MUST mapear los campos, con sus valores por defecto | `src/lib/skandia-funds.test.ts` | `"should map the catalog fields to the UI shape"`, `"should use defaults when fields are missing or null"` | COVERED |
 | MUST mapear `profileRisk` | `src/lib/skandia-funds.test.ts` | `"should map the risk profile"` | COVERED |
 | MUST formatear `fundValue` | `src/lib/skandia-funds.test.ts` | `"should format the fund value with es-CO thousands separators"`, `"should use defaults when fields are missing or null"` | COVERED |
-| MUST tomar `returns` de `unitValueDay*`, con formato | `src/lib/skandia-funds.test.ts` | `"should map the catalog fields to the UI shape"`, `"should format returns with two decimals and never as negative zero"` | COVERED |
+| MUST tomar `returns` de `unitValueDay*`, con el valor exacto y `'0%'` por defecto | `src/lib/skandia-funds.test.ts` | `"should map the catalog fields to the UI shape"`, `"should keep the exact returns without rounding"`, `"should use 0% for non-numeric returns"`, `"should use defaults when fields are missing or null"` | COVERED |
 | `fetchPortfolios` MUST propagar el error | `src/lib/skandia-funds.test.ts` | `"should propagate the catalog error: %s"` | COVERED |
 | `fetchFunds` MUST leer solo la primera categoría | `src/lib/skandia-funds.test.ts` | `"should read the funds of the first category"` | COVERED |
 | `fetchFunds` respeta `timeoutMs` | `src/lib/skandia-funds.test.ts` | `"should pass its timeout to the request"` | COVERED |
 | `fetchFunds` MUST lanzar si falla o no hay fondos | `src/lib/skandia-funds.test.ts` | `"should throw when the API fails or has no funds: %s"` | COVERED |
 | `parseSeriesPeriod` MUST traducir `P1`–`P4` | `src/lib/skandia-funds.test.ts` | `"should translate the fixed periods"` | COVERED |
 | `parseSeriesPeriod` MUST traducir `P0_…` | `src/lib/skandia-funds.test.ts` | `"should translate a custom date range"` | COVERED |
+| `parseSeriesPeriod` MUST retornar `null` con una fecha imposible | `src/lib/skandia-funds.test.ts` | `"should return null for a range with an impossible date"` | COVERED |
+| `parseSeriesPeriod` MUST retornar `null` con un rango invertido | `src/lib/skandia-funds.test.ts` | `"should return null for an inverted range"` | COVERED |
+| `parseSeriesPeriod` acepta el mismo día en ambas fechas | `src/lib/skandia-funds.test.ts` | `"should accept same-day, leap-day and cross-month ranges"` | COVERED |
 | `parseSeriesPeriod` MUST retornar `null` para otro valor | `src/lib/skandia-funds.test.ts` | `"should return null for any other period"` | COVERED |
 | `fetchUnitSeries` MUST pedir la ruta y los parámetros | `src/lib/skandia-funds.test.ts` | `"should request the unit series with the period params and base 1000"` | COVERED |
-| `fetchUnitSeries` MUST lanzar sin llamar a la API si el input es inválido | `src/lib/skandia-funds.test.ts` | `"should throw without calling the API when the fund ID or period is invalid"` | COVERED |
+| `fetchUnitSeries` MUST lanzar sin llamar a la API si el input es inválido | `src/lib/skandia-funds.test.ts` | `"should throw without calling the API when the fund ID or period is invalid"`, `"should throw without calling the API for an impossible date or an inverted range"` | COVERED |
 | `fetchUnitSeries` MUST lanzar si la respuesta no es OK | `src/lib/skandia-funds.test.ts` | `"should throw when the response is not OK"` | COVERED |
 | `fetchUnitSeries` MUST usar `[]` y `0` por defecto | `src/lib/skandia-funds.test.ts` | `"should default to an empty series and zero variation"` | COVERED |
 | `fetchSeries` usa el período `P4` | `src/lib/skandia-funds.test.ts` | `"should return the one-year series"` | COVERED |
@@ -131,3 +136,4 @@ Reemplaza a `portal.skandia.com.co`, que ya no existe en DNS. No está documenta
 | 2026-12-15 | Spec inicial creada |
 | 2026-12-16 | Timeout configurable en `fetchFunds` |
 | 2026-12-27 | Migración a la nueva API JSON. Nuevas `requestSkandia`, `fetchCatalog`, `fetchPortfolios`, `parseSeriesPeriod` y `fetchUnitSeries`; ya no depende de `pdf-scraper` |
+| 2026-12-27 | `returns` conserva el valor exacto (redondeado empataba el ranking) y `parseSeriesPeriod` rechaza fechas imposibles y rangos invertidos |

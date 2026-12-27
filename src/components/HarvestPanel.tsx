@@ -380,7 +380,7 @@ const ContractCard = ({ contract, items, settings, onUpdate, onRemove, onHarvest
 
 // --- Panel ----------------------------------------------------------------
 export default function HarvestPanel() {
-  const { portfolios: funds, loading: isLoading } = useFunds();
+  const { portfolios: funds, loading: isLoading, error } = useFunds();
   const store = useSharedHarvestStore();
   const { contracts, settings } = store.state;
   const [seriesById, setSeriesById] = useState<Record<string, SeriesPoint[]>>({});
@@ -388,7 +388,8 @@ export default function HarvestPanel() {
   const [notice, setNotice] = useState<{ text: string; undo?: HarvestState } | null>(null);
   const [confirmingClear, setConfirmingClear] = useState(false);
 
-  const isReady = !isLoading && funds.length > 0;
+  // After a failed refresh `funds` keeps the previous values: never recommend with them
+  const isReady = !isLoading && !error && funds.length > 0;
   const fundById = useMemo(() => new Map(funds.map(fund => [fund.id, fund])), [funds]);
 
   // Each equity fund is fetched once, even when several contracts hold it.

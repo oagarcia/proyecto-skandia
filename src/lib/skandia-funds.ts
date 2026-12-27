@@ -1,5 +1,6 @@
 import { parseSeries, type SeriesPoint } from './harvest';
 import type { CatalogFund } from './holdings';
+import { isValidDate } from './validation';
 
 // The API behind https://www.skandia.co/rentabilidades (undocumented). If it stops answering,
 // look for the new host in that page's iframe.
@@ -78,10 +79,8 @@ const toNumber = (value: Numeric | undefined) => {
   return Number.isFinite(number) ? number : 0;
 };
 
-const formatReturn = (value: Numeric | undefined) => {
-  const text = toNumber(value).toFixed(2);
-  return `${text === '-0.00' ? '0.00' : text}%`;
-};
+// Exact on purpose: the UI sorts and colours with this value, and rounds only to display it.
+const formatReturn = (value: Numeric | undefined) => `${toNumber(value)}%`;
 
 const formatMillions = (value: Numeric | undefined) =>
   new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 }).format(toNumber(value));
@@ -121,11 +120,20 @@ export async function fetchFunds(timeoutMs?: number): Promise<CatalogFund[]> {
   }));
 }
 
+// DD-MM-YYYY → YYYY-MM-DD
+const toIsoDate = (date: string) => date.split('-').reverse().join('-');
+
 export function parseSeriesPeriod(period: string): SeriesQuery | null {
   const periodo = PERIOD_DAYS.get(period);
   if (periodo) return { periodo, fechaIni: '', fechaFin: '' };
+
   const range = CUSTOM_PERIOD_REGEX.exec(period);
-  return range && { periodo: '0', fechaIni: range[1], fechaFin: range[2] };
+  if (!range) return null;
+  const [, fechaIni, fechaFin] = range;
+  const [from, to] = [fechaIni, fechaFin].map(toIsoDate);
+  // The API answers an impossible date with the last days instead of an error.
+  if (!isValidDate(from) || !isValidDate(to) || from > to) return null;
+  return { periodo: '0', fechaIni, fechaFin };
 }
 
 export async function fetchUnitSeries(fundId: string, period: string): Promise<UnitSeries> {

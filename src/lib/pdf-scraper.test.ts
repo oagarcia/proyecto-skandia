@@ -45,6 +45,22 @@ const CATALOG: SkandiaCatalog = [
 
 const pdfBytes = (period: string) => Buffer.from(`%PDF-1.4 period ${period}`);
 
+/** Body served in parts, without Content-Length. Records how many parts were read and whether it was cancelled. */
+function streamedPdf(parts: number, partSize = 1024 * 1024) {
+    const stats = { read: 0, cancelled: 0 };
+    const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+            if (stats.read === parts) return controller.close();
+            const part = new Uint8Array(partSize).fill(stats.read);
+            if (stats.read === 0) part.set(pdfBytes('0'));
+            stats.read++;
+            controller.enqueue(part);
+        },
+        cancel() { stats.cancelled++; },
+    }, { highWaterMark: 0 });
+    return { stats, response: new Response(body) };
+}
+
 /** Simulates the API: JSON catalog and direct PDF download. `pdf` overrides the response of a period. */
 function stubApi(pdf: (period: string) => Response | undefined = () => undefined) {
     const calls: { url: URL; init: RequestInit }[] = [];
@@ -207,6 +223,29 @@ describe('fetchPortfolioPdf', () => {
         expect((await fetchPortfolioPdf(NAME))?.buffer.length).toBe(MAX_PDF_BYTES);
         stubApi(sized(MAX_PDF_BYTES + 1));
         expect(await fetchPortfolioPdf(NAME)).toBeNull();
+    });
+
+    it('should stop reading and cancel the body once it exceeds 20 MB without Content-Length', async () => {
+        const { stats, response } = streamedPdf(40);
+        expect(response.headers.has('Content-Length')).toBe(false);
+        const { periods } = stubApi(period => (period === '0' ? response : undefined));
+        const result = await fetchPortfolioPdf(NAME);
+
+        expect(stats.cancelled).toBe(1);
+        expect(stats.read).toBe(21); // la parte 21 es la que pasa de 20 MB
+        expect(result?.buffer.equals(pdfBytes('1'))).toBe(true);
+        expect(periods()).toEqual(['0', '1']);
+    });
+
+    it('should read a body in parts of exactly 20 MB without cancelling it', async () => {
+        const { stats, response } = streamedPdf(20);
+        stubApi(() => response);
+        const buffer = (await fetchPortfolioPdf(NAME))?.buffer;
+
+        expect(buffer?.length).toBe(MAX_PDF_BYTES);
+        expect(buffer?.subarray(0, pdfBytes('0').length).equals(pdfBytes('0'))).toBe(true);
+        expect([1, 10, 19].map(part => buffer?.[part * 1024 * 1024])).toEqual([1, 10, 19]);
+        expect(stats).toEqual({ read: 20, cancelled: 0 });
     });
 
     it('should return null instead of throwing on network errors', async () => {

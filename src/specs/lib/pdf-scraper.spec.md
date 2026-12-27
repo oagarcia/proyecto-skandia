@@ -58,6 +58,7 @@ Es la única fuente de PDFs de la app: la usan `/api/analyze` (PDF embebido como
 - MUST usar un timeout de 30 segundos para cada request
 - MUST retornar `null` para el período si los primeros 1024 bytes del cuerpo no contienen la firma `%PDF`, sin confiar en el `Content-Type`
 - MUST descartar respuestas de más de 20 MB
+- MUST dejar de leer el cuerpo y cancelarlo en cuanto pase de 20 MB, aunque la respuesta no declare `Content-Length`
 
 *Errores:*
 - En cualquier error (red, parseo, timeout), MUST retornar `null` sin lanzar excepción
@@ -68,7 +69,7 @@ Es la única fuente de PDFs de la app: la usan `/api/analyze` (PDF embebido como
 - `[SENTINEL]` El timeout previene que un fetch cuelgue indefinidamente (DoS por hang).
 - `[SENTINEL]` `URLSearchParams` para construir la URL del PDF previene SSRF y URLs malformadas.
 - `[SENTINEL]` MUST rechazar toda redirección (`redirect: 'error'`), para que un `Location` manipulado no convierta el servidor en proxy hacia otros hosts (SSRF via open redirect).
-- `[SENTINEL]` Límite de 20 MB por PDF previene agotamiento de memoria con respuestas gigantes.
+- `[SENTINEL]` Límite de 20 MB por PDF previene agotamiento de memoria con respuestas gigantes; se mide mientras se lee, no después de descargar todo.
 
 ---
 
@@ -101,6 +102,7 @@ Es la única fuente de PDFs de la app: la usan `/api/analyze` (PDF embebido como
 | `[SENTINEL]` MUST rechazar toda redirección | `src/lib/pdf-scraper.test.ts` | `"should reject redirects on every request"` | COVERED |
 | MUST exigir la firma `%PDF` sin confiar en el `Content-Type` | `src/lib/pdf-scraper.test.ts` | `"should look for the PDF signature in the first 1024 bytes, ignoring the content type"` | COVERED |
 | `[SENTINEL]` MUST descartar respuestas de más de 20 MB | `src/lib/pdf-scraper.test.ts` | `"should reject PDFs larger than 20 MB"` | COVERED |
+| `[SENTINEL]` MUST dejar de leer y cancelar el cuerpo al pasar de 20 MB, sin `Content-Length` | `src/lib/pdf-scraper.test.ts` | `"should stop reading and cancel the body once it exceeds 20 MB without Content-Length"`, `"should read a body in parts of exactly 20 MB without cancelling it"` | COVERED |
 | MUST retornar `null` sin lanzar ante errores | `src/lib/pdf-scraper.test.ts` | `"should return null instead of throwing on network errors"` | COVERED |
 | `[SENTINEL]` No loguear el buffer de la respuesta | `src/lib/pdf-scraper.test.ts` | `"should never log the response body"` | COVERED |
 | `getPortfolioPdf` MUST retornar Base64 y URL | `src/lib/pdf-scraper.test.ts` | `"should return the base64 PDF and its URL on success"` | COVERED |
@@ -124,3 +126,4 @@ Es la única fuente de PDFs de la app: la usan `/api/analyze` (PDF embebido como
 | 2026-10-03 | Selección de período: el período `'0'` se valida con `pdfHasHoldingsData` (al menos un holding) en lugar de solo la presencia del título de la sección |
 | 2026-10-03 | Se elimina Puppeteer: parámetros desde el catálogo `data` del HTML y cookies de sesión tomadas de la cadena de redirecciones de `Security.aspx`. Nuevas funciones `parsePortfolioCatalog`, `findPortfolioPdfParams`, `fetchPortfolioPdf`; `getPortfolioPdf` pierde el parámetro `browserInstance`. Nuevos `[SENTINEL]` de redirecciones y tamaño |
 | 2026-12-27 | Migración a la nueva API: catálogo JSON y descarga directa. Se eliminan `parsePortfolioCatalog` y el manejo de cookies y redirecciones; ahora se rechaza cualquier redirección |
+| 2026-12-27 | El límite de 20 MB corta la lectura del cuerpo en curso |

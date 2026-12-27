@@ -55,7 +55,7 @@ Retorna la serie histórica de un fondo, indexada a base 1000, para el gráfico 
 | MUST usar `P4` por defecto | `src/app/api/skandia/series/route.test.ts` | `"should default to one year"` | COVERED |
 | MUST armar `label` | `src/app/api/skandia/series/route.test.ts` | `"should return the series with its variation and date label"`, `"should return an empty label for an empty series"` | COVERED |
 | MUST responder `400` si `id` falta o es inválido (`[SENTINEL]`) | `src/app/api/skandia/series/route.test.ts` | `"should return 400 for a missing or invalid id"` | COVERED |
-| MUST responder `400` si `period` es inválido | `src/app/api/skandia/series/route.test.ts` | `"should return 400 for an invalid period"` | COVERED |
+| MUST responder `400` si `period` es inválido | `src/app/api/skandia/series/route.test.ts` | `"should return 400 for an invalid period"`, `"should return 400 for an impossible date or an inverted range: %s"` | COVERED |
 | MUST responder `502` genérico (`[SENTINEL]`) | `src/app/api/skandia/series/route.test.ts` | `"should return a generic 502 when Skandia fails"` | COVERED |
 | MUST responder `429`, 60 req/min (`[SENTINEL]`) | `src/app/api/skandia/series/route.test.ts` | `"should return 429 when rate limited"` | COVERED |
 

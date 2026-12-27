@@ -79,9 +79,10 @@ const ReturnValue = ({ value, className }: { value: string, className?: string }
   const parseReturn = (val: string) => parseFloat(val.replace('%', '').replace(',', '.'));
   const val = parseReturn(value);
   const isPos = val >= 0;
+  // Rounded only here: sorting and colour need the exact value
   return (
     <span className={cn(className, isPos ? "text-emerald-400" : "text-red-400")}>
-      {value}
+      {Number.isFinite(val) ? `${val.toFixed(2)}%` : value}
     </span>
   );
 };
@@ -995,8 +996,15 @@ export default function Home() {
 
   return (
     <>
+      {/* Error Message */}
+      {error && (
+        <div role="alert" className="bg-red-500/10 border border-red-500/20 text-red-400 p-4 rounded-xl mb-8 text-center">
+          {error}
+        </div>
+      )}
+
       {/* Ranking Section */}
-      {!loading && (
+      {!loading && portfolios.length > 0 && (
         <section className="mb-12">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
             <div className="flex items-center gap-2">
@@ -1099,13 +1107,6 @@ export default function Home() {
           <div className="absolute right-0 top-0 bottom-2 w-12 bg-gradient-to-l from-slate-950 via-slate-950/80 to-transparent pointer-events-none z-10 sm:hidden" />
         </div>
 
-
-        {/* Error Message */}
-        {error && (
-          <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-4 rounded-xl mb-8 text-center">
-            {error}
-          </div>
-        )}
 
         {/* Grid */}
         {loading ? (
