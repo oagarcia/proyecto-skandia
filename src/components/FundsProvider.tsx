@@ -27,6 +27,21 @@ interface Funds {
   fetchData: () => Promise<void>;
 }
 
+type FundsResult = { portfolios: Portfolio[]; isMock: boolean } | { error: string };
+
+/** Never rejects: failures come back as `error` */
+async function requestFunds(): Promise<FundsResult> {
+  try {
+    const res = await fetch('/api/skandia');
+    const json = await res.json();
+    if (json.success) return { portfolios: json.data, isMock: json.isMock === true };
+    return { error: 'No se pudo cargar la información. Intente nuevamente.' };
+  } catch (e) {
+    console.error(e);
+    return { error: 'Error de conexión con el servidor.' };
+  }
+}
+
 const FundsContext = createContext<Funds | null>(null);
 
 /** Lives in the root layout: reading the portal is slow, so changing section must not repeat it. */
@@ -36,29 +51,26 @@ export function FundsProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const applyFunds = useCallback((result: FundsResult) => {
+    if ('error' in result) {
+      setError(result.error);
+    } else {
+      setPortfolios(result.portfolios);
+      setIsMock(result.isMock);
+    }
+    setLoading(false);
+  }, []);
+
   const fetchData = useCallback(async () => {
     setLoading(true);
     setError(null);
-    try {
-      const res = await fetch('/api/skandia');
-      const json = await res.json();
-      if (json.success) {
-        setPortfolios(json.data);
-        setIsMock(json.isMock === true);
-      } else {
-        setError('No se pudo cargar la información. Intente nuevamente.');
-      }
-    } catch (e) {
-      console.error(e);
-      setError('Error de conexión con el servidor.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    applyFunds(await requestFunds());
+  }, [applyFunds]);
 
+  // First load: the initial state is already "loading", so only the result is applied
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    requestFunds().then(applyFunds);
+  }, [applyFunds]);
 
   return <FundsContext value={{ portfolios, isMock, loading, error, fetchData }}>{children}</FundsContext>;
 }

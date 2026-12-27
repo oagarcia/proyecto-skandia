@@ -3,6 +3,27 @@ import { getBrowser } from '@/lib/browser';
 import { isValidDate } from '@/lib/validation';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
+// Forma de `window.data` en el portal. Es externa y no está documentada: todo puede faltar.
+interface PortalPortfolio {
+    Id?: string;
+    LongName?: string;
+    Clasification?: string;
+    FundValueForExcel?: string;
+    LastClose?: string | number;
+    ProfileRisk?: string | number;
+    UnitValueDay1?: string | number;
+    UnitValueDay30?: string | number;
+    UnitValueDay180?: string | number;
+    UnitValueDay365?: string | number;
+}
+
+interface PortalProduct {
+    ProductName?: string;
+    Portfolios?: PortalPortfolio[];
+}
+
+type PortalWindow = Window & { data?: Record<string, { Products?: PortalProduct[] } | undefined> };
+
 export async function GET(request: Request) {
     // Rate Limiting
     const ip = getClientIp(request);
@@ -90,12 +111,12 @@ export async function GET(request: Request) {
         await page.waitForSelector('div[id^="numberOfRow"]', { timeout: 10000 });
 
         const portfolios = await page.evaluate(() => {
-            const win = window as any;
+            const win = window as PortalWindow;
             if (typeof win.data === 'undefined') return [];
             const cat = win.data['0']; // Only 'Skandia Pensiones y Cesantías S.A.' is displayed in the tables
             if (!cat || !cat.Products) return [];
 
-            const formatReturn = (val: any) => {
+            const formatReturn = (val?: string | number) => {
                 if (!val) return '0%';
                 const str = String(val).trim();
                 if (str === '' || str === '%') return '0%';
@@ -109,16 +130,16 @@ export async function GET(request: Request) {
                 '3': 'Agresivo'
             };
 
-            return cat.Products.flatMap((p: any) => {
+            return cat.Products.flatMap(p => {
                 if (!p.Portfolios) return [];
-                return p.Portfolios.map((port: any) => ({
+                return p.Portfolios.map(port => ({
                     id: port.Id, // Real portfolio sigla (e.g. OMACTE)
                     category: p.ProductName, // e.g. "Portafolios Abiertos"
                     name: port.LongName || '',
                     type: port.Clasification || 'Unknown',
                     value: port.FundValueForExcel || '0',
                     unitValue: Number(port.LastClose) || 0,
-                    risk: riskMap[port.ProfileRisk] || 'Unknown',
+                    risk: riskMap[String(port.ProfileRisk)] || 'Unknown',
                     returns: {
                         daily: formatReturn(port.UnitValueDay1),
                         monthly: formatReturn(port.UnitValueDay30),
@@ -132,7 +153,7 @@ export async function GET(request: Request) {
         await browser.close();
         return NextResponse.json({ success: true, data: portfolios });
 
-    } catch (error: any) {
+    } catch (error) {
         console.error('Scraping error:', error);
         if (browser) {
             try {
