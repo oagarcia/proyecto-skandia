@@ -2,7 +2,7 @@
 
 **Archivo:** `src/lib/intelligence.ts`
 **Creada:** 2026-04-14
-**Última revisión:** 2026-04-14
+**Última revisión:** 2026-12-27
 **Estado:** ACTIVE
 
 ## Propósito
@@ -27,11 +27,11 @@ interface AnalysisResult {
 
 ## API Pública
 
-### `analyzePortfolio(portfolio: any): AnalysisResult`
+### `analyzePortfolio(portfolio: Portfolio): AnalysisResult`
 
 **Descripción:** Genera un análisis estructurado de un portafolio basado en sus retornos, tipo y perfil de riesgo.
 
-<!-- GAP: El parámetro es `any` en código TypeScript strict. Debería tipificarse con la interface `Portfolio` de `validation.ts`. Campos usados internamente: `name: string`, `type: string`, `risk: string`, `returns.yearly: string`, `returns.monthly: string`. -->
+`Portfolio` es la interfaz de `src/lib/validation.ts`.
 
 **Campos que consume del portfolio:**
 - `name` — nombre del portafolio (ej: "FPV Acciones Colombia")
@@ -92,5 +92,13 @@ interface AnalysisResult {
 
 ## Gaps y decisiones pendientes
 
-<!-- GAP: `portfolio: any` viola TypeScript strict. Propuesta: usar la interface `Portfolio` de `src/lib/validation.ts` como tipo de entrada. Esto requeriría que `returns.yearly` y `returns.monthly` sean strings (ya es el caso en Portfolio). -->
 <!-- GAP: No hay manejo de error si `returns.yearly` no es un string parseable como número. `parseFloat('texto')` retorna `NaN`, lo que puede producir comportamientos inesperados en los condicionales de score. -->
+
+---
+
+## Historial de cambios
+
+| Fecha | Cambio |
+|-------|--------|
+| 2026-04-14 | Spec inicial creada |
+| 2026-12-27 | `portfolio` pasa de `any` a `Portfolio`. Sin cambios de reglas |

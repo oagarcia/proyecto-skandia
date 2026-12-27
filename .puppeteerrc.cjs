@@ -1,3 +1,5 @@
+// CommonJS por formato (.cjs): aquí no se puede usar `import`.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const { join } = require('path');
 
 /**

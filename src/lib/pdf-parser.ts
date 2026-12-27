@@ -1,3 +1,5 @@
+// La migración a `import` está pendiente: ver el GAP en src/specs/lib/pdf-parser.spec.md.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const pdf = require('pdf-parse/lib/pdf-parse.js');
 
 /**

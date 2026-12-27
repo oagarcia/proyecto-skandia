@@ -1,3 +1,5 @@
+import type { Portfolio } from './validation';
+
 export interface AnalysisResult {
     summary: string;
     risks: string[];
@@ -6,7 +8,7 @@ export interface AnalysisResult {
     score: number; // 0-100
 }
 
-export function analyzePortfolio(portfolio: any): AnalysisResult {
+export function analyzePortfolio(portfolio: Portfolio): AnalysisResult {
     const { name, type, returns, risk } = portfolio;
 
     // 🛡️ SENTINEL: Mitigate missing input validation

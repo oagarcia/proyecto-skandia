@@ -203,16 +203,11 @@ const PortfolioCard = ({
 
 // Add this component inside the file or separate
 const AnalysisModal = ({ portfolio, onClose }: { portfolio: Portfolio; onClose: () => void }) => {
-  const [apiKey, setApiKey] = useState('');
+  // Only rendered after a click, never on the server, so localStorage is available
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem('gemini_api_key') ?? '');
   const [loading, setLoading] = useState(false);
   const [analysis, setAnalysis] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  // Load key from local storage on mount
-  useEffect(() => {
-    const storedKey = localStorage.getItem('gemini_api_key');
-    if (storedKey) setApiKey(storedKey);
-  }, []);
 
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [models, setModels] = useState<string[]>([]);

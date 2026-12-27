@@ -60,7 +60,7 @@ Quien implementa no debe ser quien decide si la implementación cumple la spec.
 - Después de usar el `tester`, revisa con `git status` que solo haya tocado tests y specs.
 - Si tu herramienta no soporta subagentes de Claude Code (Jules, Antigravity), escribe los tests desde la spec antes del código e indícalo en el PR.
 
-El CI (`.github/workflows/ci.yml`) corre tests, build y typecheck en cada PR; el lint es informativo por ahora. Antes de un merge importante, corre además `/code-review` en Claude Code.
+El CI (`.github/workflows/ci.yml`) corre tests, build, typecheck y lint en cada PR. Antes de un merge importante, corre además `/code-review` en Claude Code.
 
 ### Invariantes de seguridad (`[SENTINEL]`)
 
@@ -88,3 +88,21 @@ Usa el checklist de `.github/pull_request_template.md` con honestidad: solo marc
 - No modifiques `pdf-scraper.ts` o cualquier lógica que interactúe con `portal.skandia.com.co` sin revisar antes el spec `pdf-scraper.spec.md` — tiene invariantes `[SENTINEL]` sobre SSRF, DoS y disclosure de datos.
 - No agregues `ignoreHTTPSErrors: true` ni desactives verificación TLS en Puppeteer (ver `.jules/sentinel.md`, aprendizaje del 2025-04-16).
 - No inyectes contenido externo (noticias scrapeadas, texto de terceros) directamente en prompts de Gemini sin aislarlo en tags como `<noticias_externas>` (prompt injection indirecto, ver `.jules/sentinel.md`).
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
