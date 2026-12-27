@@ -13,14 +13,28 @@ import { searchGoogleNews } from './news-scraper';
 import { getBrowser } from './browser';
 
 describe('searchGoogleNews - input validation', () => {
+    async function getNavigatedQuery(query: string): Promise<string[]> {
+        const { browser, goto } = createFakeBrowser();
+        await searchGoogleNews(query, browser);
+        expect(goto).toHaveBeenCalledTimes(1);
+        return new URL(goto.mock.calls[0][0]).searchParams.getAll('q');
+    }
+
+    // 200 caracteres no repetitivos, para detectar también un recorte por el lado equivocado
+    const query200 = Array.from({ length: 50 }, (_, i) => `n${String(i).padStart(3, '0')}`).join('');
+
     it('should truncate queries over 200 characters and continue', async () => {
-        // Una query de 201 chars se debe truncar a 200.
-        // El browser mock falla, pero el truncado ocurre antes de lanzar el browser.
-        // Verificamos el comportamiento vía el mensaje de retorno de error (no excepción).
-        const longQuery = 'A'.repeat(201);
-        const result = await searchGoogleNews(longQuery);
-        // La query no debería causar un throw — la función siempre retorna un string.
-        expect(typeof result).toBe('string');
+        for (const excess of ['Z', 'Z'.repeat(5000)]) {
+            const [q, ...others] = await getNavigatedQuery(query200 + excess);
+            expect(others).toEqual([]);
+            expect(q).toHaveLength(200);
+            expect(q).toBe(query200);
+        }
+    });
+
+    it('should not truncate queries of exactly 200 characters', async () => {
+        expect(query200).toHaveLength(200);
+        expect(await getNavigatedQuery(query200)).toEqual([query200]);
     });
 
     it('should return error message for empty query (after potential truncation)', async () => {

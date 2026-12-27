@@ -30,13 +30,13 @@ Estado de cobertura de Specification-Driven Development en el proyecto Skandia I
 | `history-export.ts` | [history-export.spec.md](lib/history-export.spec.md) | ACTIVE | `history-export.test.ts` | 100% |
 | `history-storage.ts` | [history-storage.spec.md](lib/history-storage.spec.md) | ACTIVE | `history-storage.test.ts` | 100% |
 | `skandia-funds.ts` | [skandia-funds.spec.md](lib/skandia-funds.spec.md) | ACTIVE | `skandia-funds.test.ts` | 100% |
-| `yahoo-finance.ts` | [yahoo-finance.spec.md](lib/yahoo-finance.spec.md) | ACTIVE | `tests/test-ssrf.test.ts` | parcial |
+| `yahoo-finance.ts` | [yahoo-finance.spec.md](lib/yahoo-finance.spec.md) | ACTIVE | `yahoo-finance.test.ts` | 100% |
 
 ## API Routes (`src/app/api/`)
 
 | Ruta | Spec | Estado spec | Tests unitarios |
 |------|------|-------------|-----------------|
-| `api/analyze/route.ts` | [analyze-route.spec.md](api/analyze-route.spec.md) | ACTIVE | *(requiere Next.js runtime)* |
+| `api/analyze/route.ts` | [analyze-route.spec.md](api/analyze-route.spec.md) | ACTIVE | `route.test.ts` (parcial: noticias de Yahoo Finance) |
 | `api/skandia/route.ts` | [skandia-route.spec.md](api/skandia-route.spec.md) | ACTIVE | *(requiere Next.js runtime)* |
 | `api/models/route.ts` | [models-route.spec.md](api/models-route.spec.md) | ACTIVE | *(requiere Next.js runtime)* |
 | `api/harvest/route.ts` | [harvest-route.spec.md](api/harvest-route.spec.md) | ACTIVE | `route.test.ts` |
