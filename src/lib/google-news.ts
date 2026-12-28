@@ -1,0 +1,103 @@
+const MAX_QUERY_LENGTH = 200;
+const MAX_NEWS = 5;
+const REQUEST_TIMEOUT_MS = 10_000;
+
+// Colombia first: the holdings are mostly Colombian and the US edition rarely covers them
+const EDITIONS = [
+    { hl: 'es-419', gl: 'CO', ceid: 'CO:es-419' },
+    { hl: 'en', gl: 'US', ceid: 'US:en' },
+];
+
+const XML_ENTITIES: Record<string, string> = {
+    '&amp;': '&',
+    '&lt;': '<',
+    '&gt;': '>',
+    '&quot;': '"',
+    '&apos;': "'",
+    '&#39;': "'",
+};
+
+/** Searches the Google News RSS feed. The results page blocks automated browsers (429). */
+export async function searchGoogleNews(query: string): Promise<string> {
+    if (!query?.trim()) {
+        return "No se pudieron obtener noticias en tiempo real debido a una consulta inválida.";
+    }
+
+    // 🛡️ SENTINEL: Limit the query length to prevent DoS via extremely long queries.
+    const safeQuery = query.slice(0, MAX_QUERY_LENGTH);
+    console.log(`[Google News] Searching for: ${safeQuery}`);
+
+    try {
+        for (const edition of EDITIONS) {
+            const news = parseFeed(await fetchFeed(safeQuery, edition));
+            console.log(`[Google News] Found ${news.length} articles (${edition.gl}).`);
+            if (news.length > 0) return news.join('\n');
+        }
+        return '';
+    } catch (error) {
+        console.error('[Google News] Error fetching news:', error);
+        return "No se pudieron obtener noticias en tiempo real debido a un error técnico.";
+    }
+}
+
+async function fetchFeed(query: string, edition: Record<string, string>): Promise<string> {
+    // 🛡️ SENTINEL: Fixed host, URLSearchParams and no redirects, so the query cannot send
+    // the request to another server (SSRF).
+    const url = new URL('https://news.google.com/rss/search');
+    url.search = new URLSearchParams({ q: `${query} when:30d`, ...edition }).toString();
+
+    const response = await fetch(url, {
+        redirect: 'error',
+        // 🛡️ SENTINEL: A slow service must not block the analysis. Also covers reading the body.
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!response.ok) throw new Error(`Google News responded with status ${response.status}`);
+    return response.text();
+}
+
+function parseFeed(xml: string): string[] {
+    const news: string[] = [];
+    for (const [, item] of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+        const line = formatItem(item);
+        if (line) news.push(line);
+        if (news.length === MAX_NEWS) break;
+    }
+    return news;
+}
+
+/** Returns null when the item is not valid, so the caller can omit it. */
+function formatItem(item: string): string | null {
+    const source = cleanText(readTag(item, 'source'));
+    const link = parseLink(decodeEntities(readTag(item, 'link')));
+    const date = new Date(readTag(item, 'pubDate'));
+    let title = cleanText(readTag(item, 'title'));
+
+    if (source && title.endsWith(`- ${source}`)) {
+        title = title.slice(0, -`- ${source}`.length).trim();
+    }
+    if (!title || !source || !link || Number.isNaN(date.getTime())) return null;
+
+    return `- **${title}** (${source}, ${date.toISOString().slice(0, 10)}) [Fuente Noticia](${link})`;
+}
+
+function readTag(item: string, tag: string): string {
+    return item.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`))?.[1].trim() ?? '';
+}
+
+function decodeEntities(text: string): string {
+    return text.replace(/&(?:amp|lt|gt|quot|apos|#39);/g, entity => XML_ENTITIES[entity]);
+}
+
+// 🛡️ SENTINEL: Without markdown or HTML characters, a headline cannot inject links or tags
+// into the prompt or the answer shown to the user.
+function cleanText(text: string): string {
+    return decodeEntities(text).replace(/[[\]*<>]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+// 🛡️ SENTINEL: Only links to Google News are accepted, because they end up in the answer.
+function parseLink(link: string): string | null {
+    if (!URL.canParse(link)) return null;
+    const url = new URL(link);
+    if (url.origin !== 'https://news.google.com' || url.username || url.password) return null;
+    return url.href.replace(/\(/g, '%28').replace(/\)/g, '%29');
+}

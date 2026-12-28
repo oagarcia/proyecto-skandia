@@ -17,6 +17,9 @@ import pLimit from 'p-limit';
 const CONCURRENCY_LIMIT = 3;
 const symbolLimit = pLimit(CONCURRENCY_LIMIT);
 
+// /news/..., /m/... or /<section>[/<subsection>...]/articles/<article>
+const ARTICLE_PATH = /^\/(?:(?:news|m)\/|(?:[a-z0-9-]+\/){1,3}articles\/[^/]+\/?$)/;
+
 // Fetches data for multiple symbols using a single browser instance.
 // Failed symbols are omitted; returns '' when there is nothing to report.
 export async function fetchYahooFinanceDataForSymbols(symbols: string[], browserInstance?: Browser): Promise<string> {
@@ -84,7 +87,7 @@ async function fetchYahooDataWithBrowser(browser: Browser, symbol: string): Prom
 
         // Esperar selectores clave
         try {
-            await page.waitForSelector('fin-streamer[data-field="regularMarketPrice"]', { timeout: 15000 });
+            await page.waitForSelector('[data-testid="qsp-price"]', { timeout: 15000 });
         } catch {
             console.log(`[Yahoo Finance] Price element wait timeout for ${symbol}, trying to proceed...`);
         }
@@ -94,24 +97,16 @@ async function fetchYahooDataWithBrowser(browser: Browser, symbol: string): Prom
         const data = await page.evaluate(`((symbol) => {
             let log = "\\n--- INFORMACIÓN YAHOO FINANCE: " + symbol + " ---\\n";
 
-            const getStreamerValue = (field) => {
-                const el = document.querySelector('fin-streamer[data-field="' + field + '"][data-symbol="' + symbol + '"]');
-                return el ? el.textContent.trim() : null;
+            // The value is in a <span> next to a <style>, so the element's own textContent includes CSS
+            const getValue = (testId) => {
+                const el = document.querySelector('[data-testid="' + testId + '"] number-flow-svelte > span');
+                return (el && el.textContent && el.textContent.trim()) || "N/A";
             };
 
-            const getPriceByTestId = () => {
-                const el = document.querySelector('[data-test="qsp-price"]');
-                return el ? el.textContent.trim() : null;
-            };
-
-            let price = getStreamerValue('regularMarketPrice') || getPriceByTestId() || "N/A";
-            const change = getStreamerValue('regularMarketChange') || "N/A";
-            const pct = getStreamerValue('regularMarketChangePercent') || "N/A";
-
-            if (price === "N/A") {
-                const mainPriceEl = document.querySelector('section[data-testid="quote-price"] fin-streamer[data-field="regularMarketPrice"]');
-                if (mainPriceEl) price = (mainPriceEl.textContent && mainPriceEl.textContent.trim()) || "N/A";
-            }
+            const price = getValue('qsp-price');
+            const change = getValue('qsp-price-change');
+            // Yahoo already wraps the percent in parentheses
+            const pct = getValue('qsp-price-change-percent').replace(/[()]/g, '');
 
             log += "PRECIO ACTUAL: " + price + "\\n";
             log += "CAMBIO: " + change + " (" + pct + ")\\n\\n";
@@ -178,9 +173,8 @@ async function fetchYahooDataWithBrowser(browser: Browser, symbol: string): Prom
             .filter((item: { url: string; title: string }) => {
                 try {
                     const parsedUrl = new URL(item.url);
-                    // Prevent SSRF: ensure we only scrape trusted Yahoo Finance articles, not attacker-controlled domains
-                    return parsedUrl.hostname === 'finance.yahoo.com' &&
-                        (parsedUrl.pathname.startsWith('/news/') || parsedUrl.pathname.startsWith('/m/'));
+                    // 🛡️ SENTINEL: Prevent SSRF. Only scrape trusted Yahoo Finance articles, not attacker-controlled domains
+                    return parsedUrl.hostname === 'finance.yahoo.com' && ARTICLE_PATH.test(parsedUrl.pathname);
                 } catch {
                     return false;
                 }

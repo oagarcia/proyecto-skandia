@@ -70,7 +70,7 @@ src/
 │   └── yahoo-finance-settings.ts # Mapeo de tickers/símbolos por portafolio
 └── lib/
     ├── browser.ts         # Instancia compartida Puppeteer / Chromium
-    ├── news-scraper.ts    # Extractor de noticias dinámicas vía Google News
+    ├── google-news.ts     # Noticias recientes vía RSS de Google News
     ├── pdf-parser.ts      # Extractor de activos/holdings desde buffer PDF
     ├── pdf-scraper.ts     # Obtención automatizada de fichas técnicas PDF
     ├── rate-limit.ts      # Control de tasa de peticiones e IP LRU eviction
@@ -94,7 +94,7 @@ src/
 pnpm install
 ```
 
-*Nota: La instalación incluirá automáticamente la descarga de la versión de Chromium compatible para Puppeteer vía `postinstall`.*
+*Nota: En desarrollo se usa el Google Chrome instalado en tu equipo. Si no está en la ruta por defecto de macOS, indícala en `PUPPETEER_EXECUTABLE_PATH`.*
 
 ### 2. Ejecutar en Modo Desarrollo
 

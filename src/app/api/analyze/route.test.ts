@@ -14,7 +14,7 @@ vi.mock('@google/generative-ai', () => ({
 vi.mock('@/lib/browser', () => ({ getBrowser: vi.fn() }));
 vi.mock('@/lib/pdf-scraper', () => ({ getPortfolioPdf: vi.fn() }));
 vi.mock('@/lib/pdf-parser', () => ({ extractHoldingsFromPdf: vi.fn() }));
-vi.mock('@/lib/news-scraper', () => ({ searchGoogleNews: vi.fn() }));
+vi.mock('@/lib/google-news', () => ({ searchGoogleNews: vi.fn() }));
 vi.mock('@/lib/yahoo-finance', () => ({
     fetchYahooFinanceDataForSymbols: vi.fn(),
     fetchYahooFinanceData: vi.fn(),
@@ -24,7 +24,7 @@ import { POST } from './route';
 import { getBrowser } from '@/lib/browser';
 import { getPortfolioPdf } from '@/lib/pdf-scraper';
 import { extractHoldingsFromPdf } from '@/lib/pdf-parser';
-import { searchGoogleNews } from '@/lib/news-scraper';
+import { searchGoogleNews } from '@/lib/google-news';
 import { fetchYahooFinanceDataForSymbols } from '@/lib/yahoo-finance';
 
 const GOOGLE_NEWS = '- **Titular de Google News** (Fuente, hoy): resumen';

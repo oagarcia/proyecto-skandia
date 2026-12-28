@@ -113,6 +113,96 @@ function createFakeDocument(newsCount: number) {
     return { title: 'Quote', querySelector: () => items[0] ?? null, querySelectorAll: () => items };
 }
 
+type FakeText = { nodeType: 3; textContent: string };
+
+/** Elemento mínimo del DOM. Entiende selectores de etiqueta y atributo, con descendientes, hijos y comas. */
+class FakeElement {
+    readonly nodeType = 1;
+    parentElement: FakeElement | null = null;
+    childNodes: (FakeElement | FakeText)[];
+
+    constructor(readonly localName: string, readonly attributes: Record<string, string>, children: (FakeElement | string)[]) {
+        this.childNodes = children.map(child => (typeof child === 'string' ? { nodeType: 3, textContent: child } : child));
+        for (const child of this.children) child.parentElement = this;
+    }
+
+    get tagName() { return this.localName.toUpperCase(); }
+    get children() { return this.childNodes.filter(child => child instanceof FakeElement); }
+    get firstElementChild() { return this.children[0] ?? null; }
+    get lastElementChild() { return this.children.at(-1) ?? null; }
+    get textContent(): string { return this.childNodes.map(child => child.textContent).join(''); }
+    /** Como en un navegador, el texto visible no incluye el CSS */
+    get innerText(): string {
+        return this.childNodes
+            .map(child => (child instanceof FakeElement ? (child.localName === 'style' ? '' : child.innerText) : child.textContent))
+            .join('');
+    }
+
+    getAttribute(name: string) { return this.attributes[name] ?? null; }
+    cloneNode(): FakeElement {
+        return new FakeElement(this.localName, this.attributes, this.childNodes.map(
+            child => (child instanceof FakeElement ? child.cloneNode() : child.textContent)));
+    }
+    remove() {
+        if (this.parentElement) this.parentElement.childNodes = this.parentElement.childNodes.filter(child => child !== this);
+        this.parentElement = null;
+    }
+    closest(selector: string): FakeElement | null {
+        return this.matches(selector) ? this : this.parentElement?.closest(selector) ?? null;
+    }
+    querySelector(selector: string): FakeElement | null { return this.querySelectorAll(selector)[0] ?? null; }
+    querySelectorAll(selector: string): FakeElement[] {
+        return this.children.flatMap(child => [...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)]);
+    }
+    matches(selector: string): boolean {
+        return selector.split(',').some(option => this.matchesPath(option.replace(/>/g, ' > ').trim().split(/\s+/)));
+    }
+
+    private matchesPath(path: string[]): boolean {
+        const rest = path.slice(0, -1);
+        if (!this.matchesCompound(path[path.length - 1])) return false;
+        if (rest.length === 0) return true;
+        if (rest.at(-1) === '>') return this.parentElement?.matchesPath(rest.slice(0, -1)) ?? false;
+        for (let node = this.parentElement; node; node = node.parentElement) if (node.matchesPath(rest)) return true;
+        return false;
+    }
+
+    /** Clases y pseudoclases nunca coinciden: estos elementos no las tienen */
+    private matchesCompound(compound: string): boolean {
+        const parts = compound.match(/^(\*|[\w-]+)?((?:\[[^\]]+\])*)$/);
+        if (!parts || (parts[1] && parts[1] !== '*' && parts[1].toLowerCase() !== this.localName)) return false;
+        return [...parts[2].matchAll(/\[([\w-]+)(?:([*^$]?)=["']?([^"'\]]*)["']?)?\]/g)].every(([, name, operator, expected]) => {
+            const actual = this.getAttribute(name);
+            if (actual === null || expected === undefined) return actual !== null;
+            if (operator === '*') return actual.includes(expected);
+            if (operator === '^') return actual.startsWith(expected);
+            return operator === '$' ? actual.endsWith(expected) : actual === expected;
+        });
+    }
+}
+
+const PRICE_CSS = ':host{display:inline-block;line-height:1}.number-flow{color:red}';
+
+/** Página de cotización con el precio como lo entrega Yahoo; los datos que no se pasan no están en la página. */
+function createQuoteDocument(values: { price?: string; change?: string; percent?: string }) {
+    const testIds = { price: 'qsp-price', change: 'qsp-price-change', percent: 'qsp-price-change-percent' };
+    const body = new FakeElement('body', {}, (['price', 'change', 'percent'] as const).flatMap(key => {
+        const value = values[key];
+        if (value === undefined) return [];
+        const flow = new FakeElement('number-flow-svelte', {}, [
+            new FakeElement('style', {}, [PRICE_CSS]),
+            new FakeElement('span', {}, [value]),
+        ]);
+        return [new FakeElement('span', { 'data-testid': testIds[key] }, [flow])];
+    }));
+    return {
+        title: 'Quote',
+        body,
+        querySelector: (selector: string) => (body.matches(selector) ? body : body.querySelector(selector)),
+        querySelectorAll: (selector: string) => body.querySelectorAll(selector),
+    };
+}
+
 const news = (id: string): NewsItem => ({ title: `Titular ${id}`, url: `https://finance.yahoo.com/news/${id}` });
 const quote = (name: string, extra: SymbolSetup = {}): SymbolSetup => ({ log: `${name} precio 10.50`, ...extra });
 
@@ -207,6 +297,45 @@ describe('fetchYahooFinanceDataForSymbols - result', () => {
     });
 });
 
+describe('fetchYahooFinanceDataForSymbols - price', () => {
+    async function getBlock(values: Parameters<typeof createQuoteDocument>[0]): Promise<string> {
+        const fake = createFakeBrowser({ symbols: { AAA: { document: createQuoteDocument(values) } } });
+        const result = await fetchYahooFinanceDataForSymbols(['AAA'], fake.browser);
+        expect(result).toContain('[Fuente Yahoo Finance](');
+        return result;
+    }
+
+    it.each([
+        ['82.57', '+0.91', '(+1.11%)'],
+        ['1,234.50', '-12.30', '(-0.99%)'],
+    ])('should include the price %s, change %s and percent %s without the CSS', async (price, change, percent) => {
+        const result = await getBlock({ price, change, percent });
+        expect(result).toContain(price);
+        expect(result).toContain(`CAMBIO: ${change} ${percent}`);
+        expect(result).not.toContain('N/A');
+        expect(result).not.toMatch(/[{}]|:host|number-flow|line-height/);
+    });
+
+    it.each(['(+1.11%)', '+1.11%'])('should show the percent between a single pair of parentheses when the page has "%s"', async percent => {
+        const result = await getBlock({ price: '82.57', change: '+0.91', percent });
+        expect(result).toContain('CAMBIO: +0.91 (+1.11%)');
+        expect(result).not.toMatch(/\(\(|\)\)/);
+    });
+
+    // La spec no dice si un porcentaje ausente lleva paréntesis: se aceptan ambas formas
+    it.each([
+        ['price', { change: '+0.91', percent: '(+1.11%)' }, /CAMBIO: \+0\.91 \(\+1\.11%\)/, 1],
+        ['change', { price: '82.57', percent: '(+1.11%)' }, /CAMBIO: N\/A \(\+1\.11%\)/, 1],
+        ['percent', { price: '82.57', change: '+0.91' }, /CAMBIO: \+0\.91 (N\/A|\(N\/A\))(?!\))/, 1],
+        ['price, change and percent', {}, /CAMBIO: N\/A (N\/A|\(N\/A\))(?!\))/, 3],
+    ])('should use N/A when the page has no %s', async (_case, values, change, missing) => {
+        const result = await getBlock(values);
+        expect(result).toMatch(change);
+        expect(result.match(/N\/A/g)).toHaveLength(missing);
+        if ('price' in values) expect(result).toContain('82.57');
+    });
+});
+
 describe('fetchYahooFinanceDataForSymbols - news', () => {
     const { settings } = yahooFinanceResearchConfig;
     const originalMax = settings.maxNewsToAnalyze;
@@ -232,6 +361,18 @@ describe('fetchYahooFinanceDataForSymbols - news', () => {
     });
 
     it.each([
+        'https://finance.yahoo.com/real-estate/articles/y-456.html',
+        'https://finance.yahoo.com/markets/stocks/articles/x-123.html',
+        'https://finance.yahoo.com/markets/stocks/tech-24/articles/z-789.html',
+        'https://finance.yahoo.com/401k/articles/w-1.html',
+    ])('should open and include the section article "%s"', async url => {
+        const fake = createFakeBrowser({ symbols: { AAA: quote('AAA', { news: [{ title: 'Titular de seccion', url }] }) } });
+        const result = await fetchYahooFinanceDataForSymbols(['AAA'], fake.browser);
+        expect(fake.otherUrls).toEqual([url]);
+        expect(result).toContain('Titular de seccion');
+    });
+
+    it.each([
         'http://attacker.com/?finance.yahoo.com/news/',
         'https://other.domain.com/finance.yahoo.com/news/x',
         'https://finance.yahoo.com.attacker.com/news/x',
@@ -243,6 +384,22 @@ describe('fetchYahooFinanceDataForSymbols - news', () => {
         'https://finance.yahoo.com/newsletter',
         'https://finance.yahoo.com/video/news/x',
         'https://finance.yahoo.com/news/../portfolios',
+        'https://attacker.com/markets/stocks/articles/x-123.html',
+        'https://finance.yahoo.com.attacker.com/markets/articles/x-123.html',
+        'https://finance.yahoo.com@attacker.com/markets/articles/x-123.html',
+        'https://sub.finance.yahoo.com/markets/articles/x-123.html',
+        'http://169.254.169.254/latest/articles/x',
+        'https://finance.yahoo.com/a/b/c/d/articles/x-123.html',
+        'https://finance.yahoo.com/Markets/articles/x-123.html',
+        'https://finance.yahoo.com/mar_kets/articles/x-123.html',
+        'https://finance.yahoo.com/markets%2Fstocks/articles/x-123.html',
+        'https://finance.yahoo.com/markets//articles/x-123.html',
+        'https://finance.yahoo.com/articles/x-123.html',
+        'https://finance.yahoo.com/markets/articles/',
+        'https://finance.yahoo.com/markets/articles',
+        'https://finance.yahoo.com/markets/articles/../../portfolios',
+        'https://finance.yahoo.com/quote?next=/markets/articles/x-123.html',
+        '/markets/articles/x-123.html',
         '/news/relative',
         'not a url',
         '',
