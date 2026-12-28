@@ -34,7 +34,7 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 6. Lanzar browser compartido (best-effort, falla silenciosa con fallback a instancias individuales)
 7. **Fetching paralelo:** PDF + Yahoo Finance se inician simultáneamente
 8. Noticias: planea las búsquedas según la exposición del portafolio y combina Google News con Yahoo Finance
-9. Selección de modelo: usa `selectedModel` si se provee, o prueba lista de modelos en orden
+9. Selección de modelo: usa `selectedModel` si se provee, o consulta una lista fija de modelos en paralelo
 10. Genera análisis con Gemini (incluyendo PDF como Part si está disponible)
 11. Retorna el análisis en markdown
 
@@ -45,6 +45,7 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 | 200 | Éxito | `{ success: true, analysis: string (markdown), modelUsed: string, pdfUrl: string \| null }` |
 | 400 | Validación fallida | `{ success: false, error: string }` |
 | 429 | Rate limit | `{ success: false, error: "Too many requests..." }` |
+| 504 | El modelo superó el límite de tiempo | `{ success: false, error: string }` |
 | 500 | Error interno | `{ success: false, error: "Internal server error" }` |
 
 **Fetching paralelo (Fase 7 del flujo):**
@@ -59,6 +60,12 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 - MUST incluir en el prompt tanto las noticias de Google News como las de Yahoo Finance, si el portafolio tiene símbolos configurados. Una fuente vacía o que falla no afecta a la otra
 - MUST continuar el análisis si ninguna fuente tiene noticias o la búsqueda falla
 - `[SENTINEL]` Todo el texto de noticias va dentro de `<noticias_externas>`, sin apariciones de esa etiqueta en los datos
+
+**Límites de tiempo:**
+- MUST declarar `maxDuration = 300`
+- MUST esperar la respuesta de cada modelo de Gemini como máximo 200 segundos, para responder antes de que la plataforma corte la función
+- MUST responder `504` con `{ success: false, error: "El modelo tardó demasiado en responder. Intenta de nuevo o elige otro modelo." }` si ningún modelo respondió y al menos uno superó ese límite
+- MUST cerrar el browser compartido con `closeBrowser`
 
 **Rentabilidades en el prompt:**
 - MUST etiquetar las rentabilidades de `portfolio.returns` con el periodo que miden: `Último día`, `Últimos 30 días`, `Últimos 180 días` y `Últimos 365 días`. `yearly` no es año corrido (YTD): el prompt no contiene `YTD`
@@ -76,7 +83,7 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 
 **Selección de modelo Gemini:**
 - Si `selectedModel` está provisto y validado: usa ese modelo
-- Si no: intenta modelos de la lista `allowedModels` en orden, con manejo de errores 429 (rate limit de Google)
+- Si no: consulta en paralelo una lista fija de modelos y usa la primera respuesta exitosa
 
 **Invariantes de seguridad:**
 - `[SENTINEL]` Rate limit: 20 req/min por IP
@@ -108,6 +115,10 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | MUST continuar el análisis sin noticias o si la búsqueda falla | `src/app/api/analyze/route.test.ts` | `"should complete the analysis when %s"` | COVERED |
 | `[SENTINEL]` Noticias dentro de `<noticias_externas>`, sin esa etiqueta en los datos | `src/app/api/analyze/route.test.ts` | `"should put the news of both sources inside noticias_externas"`, `"should remove the noticias_externas tag from the news (%s)"` | COVERED |
 | MUST pedir efecto y enlace de cada noticia, y el veredicto, fuera de `<noticias_externas>` (solo los literales de la spec) | `src/app/api/analyze/route.test.ts` | `"should include "%s" outside noticias_externas"` | COVERED |
+| MUST declarar `maxDuration = 300` | `src/app/api/analyze/route.test.ts` | `"should declare a maximum duration of 300 seconds"` | COVERED |
+| MUST esperar a cada modelo como máximo 200 segundos | `src/app/api/analyze/route.test.ts` | `"should respond 504 when the model does not answer in 200 seconds"`, `"should accept an answer that arrives before 200 seconds"` | COVERED |
+| MUST responder `504` si ningún modelo respondió y al menos uno superó el límite | `src/app/api/analyze/route.test.ts` | `"should respond 504 when the model does not answer in 200 seconds"`, `"should respond 504 when %s"`, `"should not respond 504 when the models fail without exceeding the limit"` | COVERED |
+| MUST cerrar el browser compartido con `closeBrowser` | `src/app/api/analyze/route.test.ts` | `"should close the shared browser with closeBrowser when the model %s"` | COVERED |
 | MUST etiquetar cada rentabilidad con su periodo, sin `YTD` | `src/app/api/analyze/route.test.ts` | `"should label "%s" next to its return %s"`, `"should not mention YTD %s a PDF"` | COVERED |
 | MUST indicar, si hay PDF, que las rentabilidades de la ficha son `efectivas anuales` | `src/app/api/analyze/route.test.ts` | `"should say that the returns of the PDF are "efectivas anuales""` | COVERED |
 | MUST indicar que las rentabilidades de la app son variaciones reales, y la fecha de corte y el uso de las de la ficha | — | Regla del prompt, sin test | MISSING |
@@ -136,8 +147,6 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 ## Gaps y decisiones pendientes
 
 <!-- GAP: El comentario en el código dice "5 requests per minute" pero el código implementa 20. El comentario está desactualizado. -->
-<!-- GAP: No hay timeout para la llamada a Gemini. Si el modelo tarda demasiado, la request puede colgar. -->
-<!-- GAP: El fallback de modelo (iterar allowedModels) puede causar latencia significativa si varios modelos retornan 429 de Google. -->
 
 ---
 
@@ -154,3 +163,4 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | 2026-12-27 | Las noticias se buscan según la exposición del portafolio, y Google News complementa a Yahoo Finance en lugar de sustituirlo |
 | 2026-12-27 | El veredicto debe basarse en las noticias que afectan a las inversiones del portafolio. Se quita del prompt documentado el score de `analyzePortfolio`, que la ruta no usa |
 | 2026-12-27 | Las rentabilidades llevan su periodo real (antes `yearly` decía YTD) y se distinguen de las anualizadas de la ficha. El veredicto cita máximo 4 noticias y concluye qué cambian en conjunto |
+| 2026-12-27 | Límite de 200 segundos para Gemini, con respuesta 504, y cierre del navegador acotado |

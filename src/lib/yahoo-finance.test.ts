@@ -4,15 +4,19 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import vm from 'node:vm';
 import type { Browser } from 'puppeteer-core';
 
-vi.mock('./browser', () => ({ getBrowser: vi.fn() }));
+vi.mock('./browser', () => ({ getBrowser: vi.fn(), closeBrowser: vi.fn() }));
 
 import { fetchYahooFinanceData, fetchYahooFinanceDataForSymbols } from './yahoo-finance';
-import { getBrowser } from './browser';
+import { closeBrowser, getBrowser } from './browser';
 import { yahooFinanceResearchConfig } from '@/config/yahoo-finance-settings';
 
 interface NewsItem { title: string; url: string }
 
+/** Operación que no termina nunca. En una página colgada tampoco termina `close` */
+type Hang = 'goto' | 'evaluate' | 'close';
+
 interface SymbolSetup {
+    hang?: Hang;
     log?: string;
     news?: NewsItem[];
     /** Ejecuta los scripts de extracción contra este documento en lugar de devolver datos fijos */
@@ -23,6 +27,7 @@ interface SymbolSetup {
 }
 
 interface ArticleSetup {
+    hang?: Hang;
     /** Página del artículo; por defecto, una sin fecha */
     document?: FakeDocument;
     gotoError?: Error;
@@ -37,6 +42,7 @@ interface FakeSetup {
 
 const SECRET = 'net::ERR_INTERNAL at 10.0.0.5:8443';
 const failure = () => new Error(SECRET);
+const never = () => new Promise<never>(() => {});
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** Browser simulado: distingue la página de cotización de la de un artículo por la URL que navega. */
@@ -54,12 +60,14 @@ function createFakeBrowser({ symbols = {}, articles = {}, newPageError }: FakeSe
         const known: Record<string, unknown> = {
             // Otras formas de leer la página de un artículo, además de `evaluate`
             $eval: vi.fn(async (selector: string, read: (element: unknown, ...args: unknown[]) => unknown, ...args: unknown[]) => {
+                if (article?.hang === 'evaluate') return never();
                 if (article?.evaluateError) throw article.evaluateError;
                 const element = (article?.document ?? createArticleDocument()).querySelector(selector);
                 if (!element) throw new Error(`failed to find element matching selector "${selector}"`);
                 return read(element, ...args);
             }),
             $$eval: vi.fn(async (selector: string, read: (elements: unknown[], ...args: unknown[]) => unknown, ...args: unknown[]) => {
+                if (article?.hang === 'evaluate') return never();
                 if (article?.evaluateError) throw article.evaluateError;
                 return read((article?.document ?? createArticleDocument()).querySelectorAll(selector), ...args);
             }),
@@ -68,21 +76,25 @@ function createFakeBrowser({ symbols = {}, articles = {}, newPageError }: FakeSe
                 if (symbol === undefined) {
                     otherUrls.push(url);
                     article = articles[url] ?? {};
+                    if (article.hang === 'goto') return never();
                     if (article.gotoError) throw article.gotoError;
                     return;
                 }
                 quoteUrls.push(url);
                 quote = symbols[symbol];
                 activity.max = Math.max(activity.max, ++activity.current);
+                if (quote.hang === 'goto') return never();
                 await wait(quote.delayMs ?? 0);
                 if (quote.gotoError) throw quote.gotoError;
             }),
             evaluate: vi.fn(async (code: string | ((...args: unknown[]) => unknown), ...args: unknown[]) => {
                 const script = typeof code === 'function' ? `(${code})(...${JSON.stringify(args)})` : code;
                 if (!quote) {
+                    if (article?.hang === 'evaluate') return never();
                     if (article?.evaluateError) throw article.evaluateError;
                     return vm.runInNewContext(script, { document: article?.document ?? createArticleDocument(), URL, console });
                 }
+                if (quote.hang === 'evaluate') return never();
                 if (quote.evaluateError) throw quote.evaluateError;
                 await wait(quote.delayMs ?? 0);
                 evaluations++;
@@ -90,7 +102,10 @@ function createFakeBrowser({ symbols = {}, articles = {}, newPageError }: FakeSe
                 if (quote.document) return vm.runInNewContext(script, { document: quote.document, URL, console });
                 return evaluations === 1 ? { log: quote.log ?? '' } : quote.news ?? [];
             }),
-            close: vi.fn(async () => { closed = true; }),
+            close: vi.fn(async () => {
+                if ((quote ?? article)?.hang) return never();
+                closed = true;
+            }),
             isClosed: vi.fn(() => closed),
         };
         return new Proxy(known, {
@@ -252,6 +267,8 @@ const quote = (name: string, extra: SymbolSetup = {}): SymbolSetup => ({ log: `$
 beforeEach(() => {
     vi.mocked(getBrowser).mockReset();
     vi.mocked(getBrowser).mockRejectedValue(new Error('Browser not available in unit tests'));
+    vi.mocked(closeBrowser).mockReset();
+    vi.mocked(closeBrowser).mockResolvedValue(undefined);
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Network not available in unit tests')));
     for (const method of ['log', 'warn', 'error'] as const) vi.spyOn(console, method).mockImplementation(() => {});
 });
@@ -566,7 +583,7 @@ describe('fetchYahooFinanceDataForSymbols - browser lifecycle', () => {
         vi.mocked(getBrowser).mockResolvedValue(own.browser);
         await fetchYahooFinanceDataForSymbols(['S1', 'S2']);
         expect(own.newPage).toHaveBeenCalled();
-        expect(own.close).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(closeBrowser).mock.calls).toEqual([[own.browser]]);
     });
 
     it.each([
@@ -577,6 +594,7 @@ describe('fetchYahooFinanceDataForSymbols - browser lifecycle', () => {
         await fetchYahooFinanceDataForSymbols(['S1', 'S2'], external.browser);
         expect(external.newPage).toHaveBeenCalled();
         expect(external.close).not.toHaveBeenCalled();
+        expect(closeBrowser).not.toHaveBeenCalled();
         expect(getBrowser).not.toHaveBeenCalled();
     });
 
@@ -626,6 +644,7 @@ describe('fetchYahooFinanceData', () => {
         expect(one.quoteUrls).toEqual(many.quoteUrls);
         expect(one.otherUrls).toEqual(many.otherUrls);
         expect(one.close).not.toHaveBeenCalled();
+        expect(closeBrowser).not.toHaveBeenCalled();
         expect(getBrowser).not.toHaveBeenCalled();
     });
 
@@ -634,11 +653,135 @@ describe('fetchYahooFinanceData', () => {
         vi.mocked(getBrowser).mockResolvedValue(own.browser);
         await expect(fetchYahooFinanceData('AAA')).resolves.toContain('AAA precio 10.50');
         expect(getBrowser).toHaveBeenCalledTimes(1);
-        expect(own.close).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(closeBrowser).mock.calls).toEqual([[own.browser]]);
     });
 
     it('should return an empty string when the browser cannot be launched', async () => {
         await expect(fetchYahooFinanceData('AAA')).resolves.toBe('');
         expect(getBrowser).toHaveBeenCalled();
+    });
+});
+
+describe('fetchYahooFinanceDataForSymbols - time limit', () => {
+    const NO_DETAIL = '(No se pudo cargar el detalle)';
+    const dated = () => createArticleDocument([time('2026-11-10T21:15:21+00:00')]);
+    let fetchSymbols: typeof fetchYahooFinanceDataForSymbols;
+
+    beforeEach(async () => {
+        // Módulo nuevo en cada test: un símbolo colgado no puede afectar a los demás tests
+        vi.resetModules();
+        ({ fetchYahooFinanceDataForSymbols: fetchSymbols } = await import('./yahoo-finance'));
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    /** Avanza el reloj simulado; setImmediate es real y deja terminar las promesas. */
+    async function advance(ms: number) {
+        await vi.advanceTimersByTimeAsync(ms);
+        for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+    }
+
+    /** Inicia la búsqueda sin esperarla: `result` queda sin definir hasta que termine. */
+    function start(symbols: string[], browser: Browser) {
+        const state: { result?: string } = {};
+        void fetchSymbols(symbols, browser).then(result => { state.result = result; });
+        return state;
+    }
+
+    async function expectEndAt30Seconds(state: { result?: string }): Promise<string> {
+        await advance(29_900);
+        expect(state.result).toBeUndefined();
+        await advance(200);
+        expect(state.result).toBeDefined();
+        return state.result ?? '';
+    }
+
+    it('should omit a symbol after 30 seconds when opening its page never ends', async () => {
+        const fake = createFakeBrowser({ symbols: { AAA: quote('AAA') } });
+        fake.newPage.mockImplementation(never);
+        expect(await expectEndAt30Seconds(start(['AAA'], fake.browser))).toBe('');
+    });
+
+    it.each([
+        ['navigating', 'goto'],
+        ['extracting its data', 'evaluate'],
+    ] as const)('should omit a symbol after 30 seconds when %s never ends and keep the others', async (_case, hang) => {
+        const symbols = { AAA: quote('AAA'), BAD: quote('BAD', { hang }), CCC: quote('CCC') };
+        const expected = start(['AAA', 'CCC'], createFakeBrowser({ symbols }).browser);
+        await advance(5_000);
+        expect(expected.result).toContain('CCC precio 10.50');
+        const state = start(['AAA', 'BAD', 'CCC'], createFakeBrowser({ symbols }).browser);
+        expect(await expectEndAt30Seconds(state)).toBe(expected.result);
+    });
+
+    it('should keep a symbol whose data was obtained when closing its page never ends', async () => {
+        const state = start(['AAA'], createFakeBrowser({ symbols: { AAA: quote('AAA', { hang: 'close' }) } }).browser);
+        await advance(30_100);
+        expect(state.result).toContain('AAA precio 10.50');
+    });
+
+    it.each([
+        ['opening its page', undefined],
+        ['navigating', 'goto'],
+        ['extracting its data', 'evaluate'],
+    ] as const)('should keep the finished articles and list the pending one when %s never ends', async (_case, hang) => {
+        // El colgado es el último: los otros terminan se abran en serie o en paralelo
+        const items = [news('uno'), news('dos'), news('colgada')];
+        const fake = createFakeBrowser({
+            symbols: { AAA: quote('AAA', { news: items }) },
+            articles: { [items[0].url]: { document: dated() }, [items[1].url]: { document: dated() }, [items[2].url]: { hang } },
+        });
+        if (!hang) {
+            const open = fake.newPage.getMockImplementation()!;
+            // Una página para la cotización y una por artículo
+            fake.newPage.mockImplementation(() => (fake.newPage.mock.calls.length > 3 ? never() : open()));
+        }
+        const result = await expectEndAt30Seconds(start(['AAA'], fake.browser));
+        expect(result).toContain('AAA precio 10.50');
+        expect(result.match(/Fecha: 2026-11-10/g)).toHaveLength(2);
+        expect(result.split(NO_DETAIL)).toHaveLength(2);
+        const pending = result.slice(result.indexOf('Titular colgada'));
+        expect(pending).toContain('Titular colgada');
+        expect(pending).toContain(NO_DETAIL);
+        expect(pending).toContain(items[2].url);
+    });
+
+    it('should share the 30 seconds among the quote and all its articles', async () => {
+        const items = [news('uno'), news('dos')];
+        const fake = createFakeBrowser({
+            // Navegar y extraer la cotización ya toma más de 15 segundos
+            symbols: { AAA: quote('AAA', { news: items, delayMs: 8_000 }) },
+            articles: Object.fromEntries(items.map(item => [item.url, { hang: 'goto' as const }])),
+        });
+        const result = await expectEndAt30Seconds(start(['AAA'], fake.browser));
+        expect(result).toContain('AAA precio 10.50');
+        expect(result.split(NO_DETAIL)).toHaveLength(3);
+        for (const { title, url } of items) {
+            expect(result).toContain(title);
+            expect(result).toContain(url);
+        }
+    });
+
+    it('should count the 30 seconds of each symbol from its own turn', async () => {
+        const hung = Object.fromEntries(['H1', 'H2', 'H3', 'H4'].map(name => [name, quote(name, { hang: 'goto' })]));
+        const fake = createFakeBrowser({ symbols: hung });
+        const state = start(Object.keys(hung), fake.browser);
+        await advance(29_900);
+        expect(fake.quoteUrls).toHaveLength(3);
+        await advance(200);
+        expect(fake.quoteUrls).toHaveLength(4);
+        await advance(29_700);
+        expect(state.result).toBeUndefined();
+        await advance(400);
+        expect(state.result).toBe('');
+    });
+
+    it('should free the turns of hung symbols for a later call', async () => {
+        const hung = Object.fromEntries(['H1', 'H2', 'H3'].map(name => [name, quote(name, { hang: 'goto' })]));
+        const first = start(Object.keys(hung), createFakeBrowser({ symbols: hung }).browser);
+        expect(await expectEndAt30Seconds(first)).toBe('');
+        const second = start(['AAA'], createFakeBrowser({ symbols: { AAA: quote('AAA') } }).browser);
+        await advance(5_000);
+        expect(second.result).toContain('AAA precio 10.50');
     });
 });

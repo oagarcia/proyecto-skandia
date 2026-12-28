@@ -1,5 +1,6 @@
 import { Browser } from 'puppeteer-core';
-import { getBrowser } from './browser';
+import { closeBrowser, getBrowser } from './browser';
+import { withTimeout } from './timeout';
 import { yahooFinanceResearchConfig } from '@/config/yahoo-finance-settings';
 import pLimit from 'p-limit';
 
@@ -16,6 +17,10 @@ import pLimit from 'p-limit';
  */
 const CONCURRENCY_LIMIT = 3;
 const symbolLimit = pLimit(CONCURRENCY_LIMIT);
+
+// A hung browser never settles its operations. Without a limit it blocks the analysis,
+// and keeps one of the slots that all requests share.
+const SYMBOL_TIMEOUT_MS = 30_000;
 
 // /news/..., /m/... or /<section>[/<subsection>...]/articles/<article>
 const ARTICLE_PATH = /^\/(?:(?:news|m)\/|(?:[a-z0-9-]+\/){1,3}articles\/[^/]+\/?$)/;
@@ -47,7 +52,7 @@ export async function fetchYahooFinanceDataForSymbols(symbols: string[], browser
         // 🛡️ SENTINEL: Error details stay in the server log. The result ends up in the Gemini prompt.
         return '';
     } finally {
-        if (ownBrowser && browser) await browser.close();
+        if (ownBrowser && browser) await closeBrowser(browser);
     }
 }
 
@@ -57,18 +62,58 @@ export async function fetchYahooFinanceData(symbol: string, browserInstance?: Br
 }
 
 
+interface Quote { text: string; news: { title: string; url: string }[] }
+
 // Returns null when the symbol fails, so the caller can omit it.
 async function fetchYahooDataWithBrowser(browser: Browser, symbol: string): Promise<string | null> {
+    const deadline = Date.now() + SYMBOL_TIMEOUT_MS;
+    console.log(`[Yahoo Finance] Processing ${symbol}...`);
+    try {
+        const { text, news } = await withTimeout(fetchQuote(browser, symbol), SYMBOL_TIMEOUT_MS);
+
+        // Parallelize article scraping with concurrency limit
+        const articleLimit = pLimit(CONCURRENCY_LIMIT);
+        const articles = await Promise.all(news.filter(({ url }) => isYahooArticle(url)).map(async ({ title, url }) => {
+            const heading = `\n### ${title}\n`;
+            try {
+                const content = articleLimit(() => {
+                    console.log(`[Yahoo Finance] Scraping article: ${title}`);
+                    return scrapeArticleContent(browser, url);
+                });
+                return heading + await withTimeout(content, deadline - Date.now());
+            } catch (error) {
+                console.error('[Yahoo Finance] Error scraping article detail', error);
+                return `${heading}(No se pudo cargar el detalle)\n [Fuente](${url})\n`;
+            }
+        }));
+
+        return text + articles.join('') + (news.length === 0 ? "No se encontraron noticias recientes automáticamente.\n" : '');
+    } catch (error: unknown) {
+        console.error(`[Yahoo Finance] Error scraping ${symbol}:`, error);
+        // 🛡️ SENTINEL: Error details stay in the server log. The result ends up in the Gemini prompt.
+        return null;
+    }
+}
+
+function isYahooArticle(url: string): boolean {
+    try {
+        const parsedUrl = new URL(url);
+        // 🛡️ SENTINEL: Prevent SSRF. Only scrape trusted Yahoo Finance articles, not attacker-controlled domains
+        return parsedUrl.hostname === 'finance.yahoo.com' && ARTICLE_PATH.test(parsedUrl.pathname);
+    } catch {
+        return false;
+    }
+}
+
+/** Reads the price and the news links from the symbol's page. */
+async function fetchQuote(browser: Browser, symbol: string): Promise<Quote> {
     // SENTINEL: Use the URL interface to safely construct paths, avoiding potential
     // manipulation that could break the URL structure or lead to SSRF if abused.
     const urlObj = new URL(`https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}/`);
     const mainUrl = urlObj.toString();
-    console.log(`[Yahoo Finance] Processing ${symbol}...`);
 
-    let page;
+    const page = await browser.newPage();
     try {
-        page = await browser.newPage();
-
         // Optimizar carga bloqueando recursos innecesarios
         await page.setRequestInterception(true);
         page.on('request', (req) => {
@@ -164,47 +209,10 @@ async function fetchYahooDataWithBrowser(browser: Browser, symbol: string): Prom
 
         console.log(`[Yahoo Finance] Found ${newsLinks.length} news items for ${symbol}.`);
 
-        // Close page before processing articles to save resources
-        await page.close();
-
-        // Parallelize article scraping with concurrency limit
-        const articleLimit = pLimit(CONCURRENCY_LIMIT);
-        const articlePromises = newsLinks
-            .filter((item: { url: string; title: string }) => {
-                try {
-                    const parsedUrl = new URL(item.url);
-                    // 🛡️ SENTINEL: Prevent SSRF. Only scrape trusted Yahoo Finance articles, not attacker-controlled domains
-                    return parsedUrl.hostname === 'finance.yahoo.com' && ARTICLE_PATH.test(parsedUrl.pathname);
-                } catch {
-                    return false;
-                }
-            })
-            .map((item: { url: string; title: string }) => articleLimit(async () => {
-                 console.log(`[Yahoo Finance] Scraping article: ${item.title}`);
-                 let content = `\n### ${item.title}\n`;
-                 try {
-                     content += await scrapeArticleContent(browser, item.url);
-                 } catch (e) {
-                     console.error('[Yahoo Finance] Error scraping article detail', e);
-                     content += `(No se pudo cargar el detalle)\n [Fuente](${item.url})\n`;
-                 }
-                 return content;
-            }));
-
-        const articleResults = await Promise.all(articlePromises);
-        extractedText += articleResults.join('');
-
-        if (newsLinks.length === 0) {
-            extractedText += "No se encontraron noticias recientes automáticamente.\n";
-        }
-
-        return extractedText;
-
-    } catch (error: unknown) {
-        if (page && !page.isClosed()) await page.close().catch(() => {});
-        console.error(`[Yahoo Finance] Error scraping ${symbol}:`, error);
-        // 🛡️ SENTINEL: Error details stay in the server log. The result ends up in the Gemini prompt.
-        return null;
+        return { text: extractedText, news: newsLinks };
+    } finally {
+        // Not awaited: a hung page must not lose the data already read
+        page.close().catch(() => {});
     }
 }
 

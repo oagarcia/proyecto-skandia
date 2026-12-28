@@ -14,9 +14,10 @@ Estado de cobertura de Specification-Driven Development en el proyecto Skandia I
 | `rate-limit.ts` | [rate-limit.spec.md](lib/rate-limit.spec.md) | ACTIVE | `rate-limit.test.ts` | 100% |
 | `intelligence.ts` | [intelligence.spec.md](lib/intelligence.spec.md) | ACTIVE | `intelligence.test.ts` | 100% |
 | `pdf-parser.ts` | [pdf-parser.spec.md](lib/pdf-parser.spec.md) | ACTIVE | `pdf-parser.test.ts` | 100% |
-| `browser.ts` | [browser.spec.md](lib/browser.spec.md) | ACTIVE | *(integración, sin unit tests)* | N/A |
+| `browser.ts` | [browser.spec.md](lib/browser.spec.md) | ACTIVE | `browser.test.ts` (solo `closeBrowser`) | parcial |
 | `google-news.ts` | [google-news.spec.md](lib/google-news.spec.md) | ACTIVE | `google-news.test.ts` | 100% |
 | `news-planner.ts` | [news-planner.spec.md](lib/news-planner.spec.md) | ACTIVE | `news-planner.test.ts` | 100% |
+| `timeout.ts` | [timeout.spec.md](lib/timeout.spec.md) | ACTIVE | `timeout.test.ts` | 100% |
 | `prompt-safety.ts` | [prompt-safety.spec.md](lib/prompt-safety.spec.md) | ACTIVE | `prompt-safety.test.ts` | 100% |
 | `news-context.ts` | [news-context.spec.md](lib/news-context.spec.md) | ACTIVE | `news-context.test.ts` | 100% |
 | `pdf-scraper.ts` | [pdf-scraper.spec.md](lib/pdf-scraper.spec.md) | ACTIVE | `pdf-scraper.test.ts` | 100% |

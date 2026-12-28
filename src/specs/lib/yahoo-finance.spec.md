@@ -11,7 +11,8 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 
 ## Dependencias
 
-- `./browser` — `getBrowser()`, factory de Puppeteer Browser
+- `./browser` — `getBrowser()` y `closeBrowser()`
+- `./timeout` — `withTimeout`
 - `@/config/yahoo-finance-settings` — `settings.maxNewsToAnalyze` (el mapeo portafolio → símbolos lo resuelve `/api/analyze`, no este módulo)
 - `p-limit` — límite de concurrencia
 - `puppeteer-core` — tipos de Browser
@@ -46,9 +47,15 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 - MUST incluir, justo debajo del título de cada artículo cargado, `Fecha: AAAA-MM-DD` (UTC), tomada del atributo `datetime` del primer `<time datetime>` dentro de `<article>`
 - MUST escribir `Fecha: no disponible` si ese elemento no existe o su fecha no es válida; el valor crudo de la página nunca llega al resultado
 
+*Límite de tiempo:*
+- MUST dedicar como máximo 30 segundos a cada símbolo desde que empieza a procesarse, incluidos sus artículos, aunque una operación del navegador no termine nunca
+- MUST omitir el símbolo (cuenta como fallo) si a los 30 segundos no se obtuvieron los datos de su cotización (precio y lista de noticias)
+- MUST conservar el símbolo si solo faltan artículos: los terminados van completos, y los pendientes con su título, `(No se pudo cargar el detalle)` y su enlace
+- MUST liberar el turno del símbolo al vencer el límite, para que un símbolo colgado no bloquee análisis posteriores
+
 *Manejo de browser:*
 - MUST lanzar un browser si no se provee `browserInstance`, uno solo para todos los símbolos
-- MUST cerrar el browser propio al terminar (éxito o error), pero NO cerrar el externo
+- MUST cerrar el browser propio con `closeBrowser` al terminar (éxito o error), pero NO cerrar el externo
 - MUST procesar como máximo 3 símbolos a la vez
 
 **Un símbolo "falla"** cuando no se puede abrir su página, navegar a su cotización o extraer sus datos. Que no haya precio (`N/A`) o noticias no es un fallo.
@@ -87,8 +94,12 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 | MUST conservar el símbolo y sus demás noticias si falla un artículo | `src/lib/yahoo-finance.test.ts` | `"should keep the symbol and its other news when an article navigation fails"`, `"should keep the symbol and its other news when an article extraction fails"` | COVERED |
 | MUST incluir la fecha (UTC) de cada artículo debajo de su título | `src/lib/yahoo-finance.test.ts` | `"should include the date of each article right below its title"`, `"should show the article date "%s" in UTC"`, `"should use the first dated time of the article when %s"` | COVERED |
 | MUST escribir `Fecha: no disponible` si falta o no es válida, sin el valor crudo | `src/lib/yahoo-finance.test.ts` | `"should say the date is not available when the page %s"`, `"should never include the raw datetime %j"` | COVERED |
+| MUST dedicar como máximo 30 segundos a cada símbolo, incluidos sus artículos | `src/lib/yahoo-finance.test.ts` | `"should share the 30 seconds among the quote and all its articles"`, `"should count the 30 seconds of each symbol from its own turn"` | COVERED |
+| MUST omitir el símbolo sin datos de cotización a los 30 segundos | `src/lib/yahoo-finance.test.ts` | `"should omit a symbol after 30 seconds when opening its page never ends"`, `"should omit a symbol after 30 seconds when %s never ends and keep the others"` | COVERED |
+| MUST conservar el símbolo si solo faltan artículos | `src/lib/yahoo-finance.test.ts` | `"should keep the finished articles and list the pending one when %s never ends"`, `"should keep a symbol whose data was obtained when closing its page never ends"` | COVERED |
+| MUST liberar el turno del símbolo al vencer el límite | `src/lib/yahoo-finance.test.ts` | `"should free the turns of hung symbols for a later call"` | COVERED |
 | MUST lanzar un solo browser si no se provee `browserInstance` | `src/lib/yahoo-finance.test.ts` | `"should launch a single browser for all symbols when none is provided"` | COVERED |
-| MUST cerrar el browser propio (éxito o error) | `src/lib/yahoo-finance.test.ts` | `"should close its own browser after success"`, `"should close its own browser after failure"` | COVERED |
+| MUST cerrar el browser propio con `closeBrowser` (éxito o error) | `src/lib/yahoo-finance.test.ts` | `"should close its own browser after success"`, `"should close its own browser after failure"` | COVERED |
 | MUST NOT cerrar el browser externo | `src/lib/yahoo-finance.test.ts` | `"should use an external browser without closing it after success"`, `"should use an external browser without closing it after failure"` | COVERED |
 | MUST procesar como máximo 3 símbolos a la vez | `src/lib/yahoo-finance.test.ts` | `"should process at most 3 symbols at a time"` | COVERED |
 | `[SENTINEL]` Codificar el símbolo en la URL | `src/lib/yahoo-finance.test.ts` | `"should encode the symbol so it cannot alter the quote URL"` | COVERED |
@@ -116,3 +127,4 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 | 2026-12-27 | Tests unitarios sobre las funciones exportadas; reemplazan `tests/test-ssrf.test.ts`, que probaba una copia de la validación de URLs |
 | 2026-12-27 | Yahoo movió sus artículos a `/<sección>/articles/` y el precio a `qsp-price`: se aceptan las rutas nuevas y se lee el precio de los elementos nuevos |
 | 2026-12-27 | Cada artículo incluye su fecha de publicación |
+| 2026-12-27 | Límite de 30 segundos por símbolo: en producción un navegador colgado agotó los 300 segundos de la función |

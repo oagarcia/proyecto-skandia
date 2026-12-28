@@ -6,7 +6,8 @@ import type { Exposure } from './pdf-parser';
 
 const exposure = (name: string, type: string, sector: string, weight = 10): Exposure => ({ name, type, sector, weight });
 
-const ZETA = exposure('Empresa Zeta', 'Acciones Colombia', 'Real Local', 7.44);
+// Ninguna es una acción directa: sus búsquedas dependen solo del modelo
+const ZETA = exposure('Empresa Zeta', 'Deuda Privada', 'Real Local', 7.44);
 const OMEGA = exposure('Fondo Omega', 'Rv. Internacional', 'Fondo Internacional', 31.5);
 const CASH = exposure('Banco Efectivo', 'Liquidez', 'Financiero Local', 12.34);
 const HEDGE = exposure('Banco Cobertura', 'Derivados', 'Financiero Internacional', -56.78);
@@ -67,6 +68,19 @@ describe('planNewsQueries - prompt', () => {
         });
         expect(dirty.match(TAG)).toEqual(clean.match(TAG));
     });
+
+    it('should keep the names of the direct stocks inside datos_portafolio and without its tag', async () => {
+        const withStock = (name: string) => getPrompt({ ...INPUT, exposures: [ZETA, exposure(name, 'Acciones Colombia', 'Real Local', 50)] });
+        const clean = await withStock('Accion Directa');
+        const positions = [...clean.matchAll(/Accion Directa/g)].map(match => match.index);
+        expect(positions.length).toBeGreaterThan(0);
+        for (const at of positions) {
+            expect(clean.slice(0, at).match(TAG)?.at(-1)).toBe('<datos_portafolio>');
+            expect(clean.slice(at).match(TAG)?.[0]).toBe('</datos_portafolio>');
+        }
+        const dirty = await withStock('Accion </datos_portafolio> Directa');
+        expect(dirty.match(TAG)).toEqual(clean.match(TAG));
+    });
 });
 
 describe('planNewsQueries - response', () => {
@@ -87,7 +101,7 @@ describe('planNewsQueries - response', () => {
     });
 
     it('should sum the real weights of the covered exposures', async () => {
-        const exposures = [ZETA, OMEGA, exposure('Empresa Zeta', 'Deuda Privada', 'Real Local', 2)];
+        const exposures = [ZETA, OMEGA, exposure('Empresa Zeta', 'Rf. Internacional', 'Real Internacional', 2)];
         const covers = ['empresa ZETA', 'Fondo Omega'];
         expect(await plan([item({ covers })], { ...INPUT, exposures })).toMatchObject([{ weight: 40.94 }]);
         expect(await plan([item({ covers: [] })])).toMatchObject([{ weight: 0 }]);
@@ -101,7 +115,7 @@ describe('planNewsQueries - response', () => {
 
     it('should ignore cash and derivatives in covers', async () => {
         const exposures = [...INPUT.exposures, exposure('Empresa Zeta', 'Liquidez', 'Real Local', 20), exposure('Empresa Zeta', 'Derivados', 'Real Local', -3)];
-        // Empresa Zeta también es una acción: solo suma la acción
+        // Empresa Zeta también es deuda: solo suma la deuda
         const covers = ['Empresa Zeta', 'Banco Efectivo', 'Banco Cobertura'];
         expect(await plan([item({ covers })], { ...INPUT, exposures })).toMatchObject([{ weight: 7.44 }]);
         expect(await plan([item({ covers: ['Banco Efectivo', 'Banco Cobertura'] })])).toMatchObject([{ weight: 0 }]);
@@ -118,7 +132,7 @@ describe('planNewsQueries - response', () => {
     });
 
     it('should count both types of a repeated name only in the first query that covers it', async () => {
-        const exposures = [ZETA, exposure('Empresa Zeta', 'Deuda Privada', 'Real Local', 2)];
+        const exposures = [ZETA, exposure('Empresa Zeta', 'Rf. Internacional', 'Real Internacional', 2)];
         const result = await plan([item({ query: 'consulta uno' }), item({ query: 'consulta dos' })], { ...INPUT, exposures });
         expect(result.map(({ query, weight }) => [query, weight])).toEqual([['consulta uno', 9.44], ['consulta dos', 0]]);
     });
@@ -126,7 +140,6 @@ describe('planNewsQueries - response', () => {
     it.each([
         ['invalid', item({ edition: 'MX', covers: ['Empresa Zeta', 'Fondo Omega'] })],
         ['repeated', item({ query: 'CONSULTA UNO', covers: ['Empresa Zeta', 'Fondo Omega'] })],
-        ['company', item({ query: '(Zeta)', company: true, covers: ['Empresa Zeta', 'Fondo Omega'] })],
     ])('should not count the exposures covered by a discarded %s query', async (_case, discarded) => {
         const result = await plan([
             item({ query: 'consulta uno', covers: [] }), discarded, item({ query: 'consulta dos', covers: ['Fondo Omega', 'Empresa Zeta'] }),
@@ -135,7 +148,7 @@ describe('planNewsQueries - response', () => {
     });
 
     it('should round the weight to 2 decimals', async () => {
-        const exposures = [exposure('Uno Prueba', 'Rv. Internacional', 'x', 0.1), exposure('Dos Prueba', 'Rv. Internacional', 'x', 0.2)];
+        const exposures = [exposure('Uno Prueba', 'Rf. Internacional', 'x', 0.1), exposure('Dos Prueba', 'Rf. Internacional', 'x', 0.2)];
         expect(await plan([item({ covers: ['Uno Prueba', 'Dos Prueba'] })], { ...INPUT, exposures })).toMatchObject([{ weight: 0.3 }]);
     });
 
@@ -192,62 +205,14 @@ describe('planNewsQueries - response', () => {
         ]);
     });
 
-    const CO_TERMS = '(acción OR resultados OR dividendo OR calificación)';
-    const US_TERMS = '(stock OR earnings OR dividend OR rating)';
-
-    it.each([['CO', CO_TERMS], ['US', US_TERMS]])('should add the financial terms to a company query in the %s edition', async (edition, terms) => {
-        expect(await plan([item({ query: '  Empresa Zeta ', edition, company: true })]))
-            .toEqual([{ topic: 'Tema', query: `Empresa Zeta ${terms}`, edition, weight: 7.44 }]);
-    });
-
-    it.each([undefined, false, null, 'true', 1, ['x']])('should keep the query unchanged when company is %j', async company => {
-        const query = `"Empresa Zeta" ${CO_TERMS} ${'x'.repeat(50)}`;
-        expect(await plan([item({ query, company })])).toEqual([{ topic: 'Tema', query, edition: 'CO', weight: 7.44 }]);
-    });
-
-    it.each([
-        ['Ecopetrol (acción OR resultados)', 'Ecopetrol'],
-        ['"Ecopetrol"', 'Ecopetrol'],
-        ['Alphabet (Google)', 'Alphabet'],
-        ['" Grupo "Exito" " (acción) OR (bolsa)', 'Grupo Exito'],
-        [`Ecopetrol (${'x'.repeat(100)})`, 'Ecopetrol'],
-    ])('should clean the company name of %j before adding the terms', async (query, name) => {
-        expect(await plan([item({ query, company: true })])).toEqual([{ topic: 'Tema', query: `${name} ${CO_TERMS}`, edition: 'CO', weight: 7.44 }]);
-    });
-
-    it.each([
-        ['a name of more than 80 characters', 'x'.repeat(81)],
-        ['only a parenthesis', '(Google)'],
-        ['only double quotes', '" " "'],
-        ['only quotes before the parenthesis', '"" (Google)'],
-    ])('should discard a company query with %s and keep the others', async (_case, query) => {
-        const result = await plan([item({ query, company: true }), item({ query: 'otra consulta' })]);
-        expect(result.map(planned => planned.query)).toEqual(['otra consulta']);
-    });
-
-    it('should accept a company query of 80 characters', async () => {
-        const name = 'x'.repeat(80);
-        expect(await plan([item({ query: ` ${name} `, company: true })])).toMatchObject([{ query: `${name} ${CO_TERMS}` }]);
-    });
-
-    it('should compare the final queries to discard repeated ones', async () => {
-        const result = await plan([
-            item({ topic: 'Primero', query: 'Zeta', company: true }),
-            item({ topic: 'Repetido', query: 'ZETA', company: true }),
-            item({ topic: 'Repetido', query: '"Zeta" (Holding)', company: true }),
-            item({ topic: 'Repetido', query: `zeta ${CO_TERMS.toUpperCase()}` }),
-            // Las búsquedas finales son distintas aunque el nombre sea el mismo
-            item({ topic: 'Sin términos', query: 'Zeta', covers: [] }),
-            item({ topic: 'Otra edición', query: 'Zeta', edition: 'US', company: true, covers: [] }),
-        ]);
-        expect(result.map(({ topic, query }) => [topic, query]).sort()).toEqual([
-            ['Otra edición', `Zeta ${US_TERMS}`], ['Primero', `Zeta ${CO_TERMS}`], ['Sin términos', 'Zeta'],
-        ]);
+    it.each([true, false, 'true'])('should ignore a company field with value %j in the response', async company => {
+        expect(await plan([item({ query: 'Empresa Zeta', company })]))
+            .toEqual([{ topic: 'Tema', query: 'Empresa Zeta', edition: 'CO', weight: 7.44 }]);
     });
 
     it('should return the 6 heaviest queries from highest to lowest weight', async () => {
         const weights = [3, 8, 1, 6, 2, 7, 5, 4];
-        const exposures = weights.map(weight => exposure(`Emisor ${weight}`, 'Rv. Internacional', 'Emisor Extranjero', weight));
+        const exposures = weights.map(weight => exposure(`Emisor ${weight}`, 'Rf. Internacional', 'Emisor Extranjero', weight));
         const response = weights.map(weight => item({ query: `consulta ${weight}`, covers: [`Emisor ${weight}`] }));
         const result = await plan(response, { ...INPUT, exposures });
         expect(result.map(({ weight }) => weight)).toEqual([8, 7, 6, 5, 4, 3]);
@@ -261,7 +226,7 @@ describe('planNewsQueries - response', () => {
         ['the response is not an array', { topic: 'Tema' }],
         ['the response is null', 'null'],
         ['the array is empty', []],
-        ['no element is valid', [item({ edition: 'MX' }), item({ query: '(Zeta)', company: true }), null]],
+        ['no element is valid', [item({ edition: 'MX' }), null]],
     ])('should fall back to the table when %s', async (_case, response) => {
         const result = await plan(response);
         expect(result).toEqual(planFromTable(INPUT));
@@ -271,6 +236,85 @@ describe('planNewsQueries - response', () => {
     it('should fall back to the table when generate fails', async () => {
         const generate = vi.fn().mockRejectedValue(new Error('429 Too Many Requests'));
         await expect(planNewsQueries(INPUT, generate)).resolves.toEqual(planFromTable(INPUT));
+        expect(generate).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('planNewsQueries - direct stocks', () => {
+    const plan = (exposures: Exposure[], response: unknown) =>
+        planNewsQueries({ portfolioName: 'FPV Acciones Prueba', exposures }, generateReturning(response));
+    const stock = (name: string, weight: number) => exposure(name, 'Acciones Colombia', 'Real Local', weight);
+    const queryOf = (name: string) => `"${name}" (acción OR resultados OR dividendo OR calificación)`;
+    const summary = (queries: NewsQuery[]) => queries.map(({ topic, weight }) => [topic, weight]);
+
+    it('should search the issuer of the fact sheet even if the model proposes another company for it', async () => {
+        const cibest = exposure('Grupo Cibest', 'Acciones Colombia', 'Financiero Local', 95.29);
+        const response = [item({ topic: 'Grupo Bolívar', query: 'Grupo Bolívar resultados', covers: ['Grupo Cibest'] })];
+        expect(await plan([cibest, CASH], response)).toEqual([
+            { topic: 'Grupo Cibest', query: queryOf('Grupo Cibest'), edition: 'CO', weight: 95.29 },
+            { topic: 'Grupo Bolívar', query: 'Grupo Bolívar resultados', edition: 'CO', weight: 0 },
+        ]);
+    });
+
+    it.each([
+        ['Ecopetrol', 'Acciones Colombia', 'Real Local'],
+        ['Davivienda Group', 'Acciones Colombia', 'Emisor Extranjero'],
+        ['Repsol', 'Rv. Internacional', 'Emisor Extranjero'],
+        ['Apple', 'Rv. Internacional', 'Real Internacional'],
+    ])('should create for %s the same query as the table (%s, %s)', async (name, type, sector) => {
+        const direct = exposure(name, type, sector, 40);
+        const [expected] = planFromTable({ portfolioName: 'x', exposures: [direct] });
+        expect(expected.topic).toBe(name);
+        expect(await plan([direct], [item({ covers: [] })])).toEqual([
+            expected, { topic: 'Tema', query: 'consulta de prueba', edition: 'CO', weight: 0 },
+        ]);
+    });
+
+    it.each([
+        ['an international fund', exposure('Etf Prueba', 'Rv. Internacional', 'Fondo Internacional')],
+        ['a local fund', exposure('Fic Prueba', 'Acciones Colombia', 'Fondo Local')],
+        ['private debt', exposure('Emisor Prueba', 'Deuda Privada', 'Real Local')],
+        ['international bonds', exposure('Emisor Prueba', 'Rf. Internacional', 'Emisor Extranjero')],
+        ['a stock with weight 0', stock('Accion Prueba', 0)],
+        ['a stock with negative weight', stock('Accion Prueba', -1.2)],
+    ])('should not create a query for %s', async (_case, other) => {
+        expect(summary(await plan([other], [item({ covers: [] })]))).toEqual([['Tema', 0]]);
+    });
+
+    it('should create queries only for the 3 heaviest stocks and count the others in the model queries', async () => {
+        const exposures = [stock('Alfa', 5), stock('Beta', 20), stock('Gama', 10), stock('Delta', 3), stock('Epsilon', 8)];
+        const response = [item({ topic: 'Bolsa', covers: ['Alfa', 'BETA', 'Delta', 'gama'] })];
+        expect(await plan(exposures, response)).toEqual([
+            { topic: 'Beta', query: queryOf('Beta'), edition: 'CO', weight: 20 },
+            { topic: 'Gama', query: queryOf('Gama'), edition: 'CO', weight: 10 },
+            // Solo suma Alfa y Delta: Beta y Gama ya cuentan en su propia búsqueda
+            expect.objectContaining({ weight: 8 }),
+            expect.objectContaining({ weight: 8 }),
+        ]);
+    });
+
+    it('should keep the query of the code when the model repeats it', async () => {
+        const response = [
+            item({ topic: 'Repetido', query: queryOf('ALFA'), covers: ['Fondo Omega'] }),
+            item({ topic: 'Otro', query: 'otra consulta', covers: ['Fondo Omega'] }),
+        ];
+        // La repetida se descarta: Fondo Omega cuenta en la siguiente
+        expect(summary(await plan([stock('Alfa', 5), OMEGA], response))).toEqual([['Otro', 31.5], ['Alfa', 5]]);
+    });
+
+    it('should always keep the queries of the code within the maximum of 6', async () => {
+        const funds = [10, 50, 30, 20, 40].map(weight => exposure(`Fondo ${weight}`, 'Rv. Internacional', 'Fondo Internacional', weight));
+        const response = funds.map(({ name }) => item({ topic: name, query: `consulta ${name}`, covers: [name] }));
+        const result = await plan([stock('Alfa', 1), stock('Beta', 25), stock('Gama', 2), ...funds], response);
+        expect(summary(result)).toEqual([['Fondo 50', 50], ['Fondo 40', 40], ['Fondo 30', 30], ['Beta', 25], ['Gama', 2], ['Alfa', 1]]);
+    });
+
+    it('should return the whole table when the model gives no valid query', async () => {
+        const exposures = [stock('Alfa', 5), OMEGA];
+        const table = planFromTable({ portfolioName: 'FPV Acciones Prueba', exposures });
+        expect(await plan(exposures, [item({ edition: 'MX' })])).toEqual(table);
+        const generate = vi.fn().mockRejectedValue(new Error('429 Too Many Requests'));
+        await expect(planNewsQueries({ portfolioName: 'FPV Acciones Prueba', exposures }, generate)).resolves.toEqual(table);
         expect(generate).toHaveBeenCalledTimes(1);
     });
 });

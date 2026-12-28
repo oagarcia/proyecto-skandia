@@ -1,5 +1,8 @@
 import puppeteer, { Browser } from 'puppeteer-core';
 import chromium from '@sparticuz/chromium';
+import { withTimeout } from './timeout';
+
+const CLOSE_TIMEOUT_MS = 5_000;
 
 /**
  * Returns a configured Puppeteer browser instance that works both in
@@ -39,4 +42,18 @@ export async function getBrowser(): Promise<Browser> {
     }
 
     return await puppeteer.launch(options);
+}
+
+/** Closes the browser, or kills its process when it hangs. Never throws. */
+export async function closeBrowser(browser: Browser): Promise<void> {
+    try {
+        await withTimeout(browser.close(), CLOSE_TIMEOUT_MS);
+    } catch (error) {
+        console.error('[Browser] Could not close the browser, killing its process:', error);
+        try {
+            browser.process()?.kill('SIGKILL');
+        } catch (killError) {
+            console.error('[Browser] Could not kill the browser process:', killError);
+        }
+    }
 }

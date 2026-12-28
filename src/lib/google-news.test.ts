@@ -60,6 +60,39 @@ async function searchWith(...items: FeedItem[]): Promise<NewsItem[]> {
     return searchGoogleNews('Cibest', 'CO');
 }
 
+// setImmediate no se simula: deja avanzar las promesas sin mover el reloj
+const flush = async () => {
+    for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
+};
+const advance = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    await flush();
+};
+const onAbort = ({ signal }: SentRequest, callback: (reason: unknown) => void) =>
+    signal?.addEventListener('abort', () => callback(signal.reason));
+
+function useFakeClock() {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // AbortSignal.timeout usa un reloj interno de Node que Vitest no simula
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(new DOMException(SECRET, 'TimeoutError')), ms);
+        return controller.signal;
+    });
+}
+
+/** Inicia la búsqueda sin esperarla: `result` queda sin definir hasta que termine. */
+function startSearch() {
+    const state: { result?: NewsItem[] } = {};
+    void searchGoogleNews('Cibest', 'CO').then(result => { state.result = result; });
+    return state;
+}
+
+const logged = () => [console.log, console.warn, console.error]
+    .flatMap(method => vi.mocked(method).mock.calls.flat())
+    .map(value => (value instanceof Error ? value.message : String(value)))
+    .join('\n');
+
 beforeEach(() => {
     mockFetch();
     for (const method of ['log', 'warn', 'error'] as const) vi.spyOn(console, method).mockImplementation(() => {});
@@ -137,30 +170,11 @@ describe('searchGoogleNews - request', () => {
 });
 
 describe('searchGoogleNews - timeout', () => {
-    // setImmediate no se simula: deja avanzar las promesas sin mover el reloj
-    const flush = async () => {
-        for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve));
-    };
-    const advance = async (ms: number) => {
-        await vi.advanceTimersByTimeAsync(ms);
-        await flush();
-    };
-    const onAbort = ({ signal }: SentRequest, callback: (reason: unknown) => void) =>
-        signal?.addEventListener('abort', () => callback(signal.reason));
-
     const hangingRequest: Reply = request => new Promise((_, reject) => onAbort(request, reject));
     const hangingBody: Reply = request =>
         new Response(new ReadableStream({ start: controller => onAbort(request, reason => controller.error(reason)) }));
 
-    beforeEach(() => {
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        // AbortSignal.timeout usa un reloj interno de Node que Vitest no simula
-        vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
-            const controller = new AbortController();
-            setTimeout(() => controller.abort(new DOMException(SECRET, 'TimeoutError')), ms);
-            return controller.signal;
-        });
-    });
+    beforeEach(useFakeClock);
 
     it.each([
         ['the request does not respond', hangingRequest],
@@ -288,20 +302,60 @@ describe('searchGoogleNews - errors', () => {
     // El cuerpo trae noticias válidas: lo que descarta la respuesta es el status
     const withStatus = (status: number): Reply => () =>
         new Response(feed(item(1)), { status, statusText: SECRET });
+    const inOrder = (...replies: Reply[]): Reply => request => (replies.shift() ?? networkError)(request);
+
+    beforeEach(useFakeClock);
 
     it.each([
         ['fails', networkError, SECRET],
         ['responds with status 302', withStatus(302), '302'],
         ['responds with status 404', withStatus(404), '404'],
-        ['responds with status 429', withStatus(429), '429'],
+        ['responds with status 500', withStatus(500), '500'],
         ['responds with status 503', withStatus(503), '503'],
-    ])('should return an empty array and log the detail when the request %s', async (_case, reply, detail) => {
-        const requests = mockFetch(reply);
-        await expect(searchGoogleNews('Cibest', 'CO')).resolves.toEqual([]);
+    ])('should return an empty array and log the detail, without retrying, when the request %s', async (_case, reply, detail) => {
+        const requests = mockFetch(inOrder(reply, xml(item(1))));
+        const search = startSearch();
+        await advance(5_000);
+        expect(search.result).toEqual([]);
         expect(requests).toHaveLength(1);
-        const logged = [console.log, console.warn, console.error]
-            .flatMap(method => vi.mocked(method).mock.calls.flat())
-            .map(value => (value instanceof Error ? value.message : String(value)));
-        expect(logged.join('\n')).toContain(detail);
+        expect(logged()).toContain(detail);
+    });
+
+    it('should retry the same request 1 second after a 429', async () => {
+        const requests = mockFetch(inOrder(withStatus(429), xml(item(2))));
+        const search = startSearch();
+        await advance(900);
+        expect(requests).toHaveLength(1);
+        expect(search.result).toBeUndefined();
+        await advance(200);
+        expect(requests).toHaveLength(2);
+        expect(requests[1].url.href).toBe(requests[0].url.href);
+        expect(requests[1].redirect).toBe('error');
+        expect(search.result).toEqual([news(2)]);
+    });
+
+    it.each([
+        ['another 429', withStatus(429), '429'],
+        ['another status', withStatus(503), '503'],
+        ['a network error', networkError, SECRET],
+    ])('should return an empty array without a second retry when the retry gets %s', async (_case, reply, detail) => {
+        const requests = mockFetch(inOrder(withStatus(429), reply, xml(item(1))));
+        const search = startSearch();
+        await advance(10_000);
+        expect(search.result).toEqual([]);
+        expect(requests).toHaveLength(2);
+        expect(logged()).toContain(detail);
+    });
+
+    it('should give the retry its own 10 second timeout', async () => {
+        const hanging: Reply = request => new Promise((_, reject) => onAbort(request, reject));
+        const requests = mockFetch(inOrder(withStatus(429), hanging));
+        const search = startSearch();
+        await advance(1_100);
+        expect(requests).toHaveLength(2);
+        await advance(9_700);
+        expect(search.result).toBeUndefined();
+        await advance(300);
+        expect(search.result).toEqual([]);
     });
 });

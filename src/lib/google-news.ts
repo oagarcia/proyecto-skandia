@@ -1,6 +1,7 @@
 const MAX_QUERY_LENGTH = 200;
 const MAX_NEWS = 20;
 const REQUEST_TIMEOUT_MS = 10_000;
+const RETRY_DELAY_MS = 1_000;
 
 const EDITIONS = {
     CO: { hl: 'es-419', gl: 'CO', ceid: 'CO:es-419' },
@@ -41,11 +42,18 @@ async function fetchFeed(query: string, edition: Record<string, string>): Promis
     const url = new URL('https://news.google.com/rss/search');
     url.search = new URLSearchParams({ q: `${query} when:30d`, ...edition }).toString();
 
-    const response = await fetch(url, {
+    const request = () => fetch(url, {
         redirect: 'error',
         // 🛡️ SENTINEL: A slow service must not block the analysis. Also covers reading the body.
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
+    let response = await request();
+    // Google rejects some of the parallel searches at random
+    if (response.status === 429) {
+        console.warn(`[Google News] Rate limited, retrying: ${query}`);
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
+        response = await request();
+    }
     if (!response.ok) throw new Error(`Google News responded with status ${response.status}`);
     return response.text();
 }
