@@ -1,7 +1,7 @@
 // @spec src/specs/lib/pdf-parser.spec.md
 import { describe, it, expect } from 'vitest';
 import {
-    extractExposuresFromPdf, extractExposuresFromText, extractHoldingsFromText, hasHoldingsData, pdfHasHoldingsData,
+    extractExposuresFromText, extractFactSheetFromPdf, extractHoldingsFromText, hasHoldingsData, pdfHasHoldingsData,
 } from './pdf-parser';
 
 // Tests de la lógica pura de parseo de texto (sin I/O de PDF)
@@ -237,7 +237,7 @@ describe('extractExposuresFromText', () => {
     });
 });
 
-/** PDF mínimo de una página con estas líneas (solo ASCII, sin paréntesis). */
+/** PDF mínimo de una página con estas líneas (solo Latin-1, sin paréntesis). */
 function createPdf(lines: string[]): Buffer {
     const stream = `BT /F1 10 Tf 14 TL 40 760 Td ${lines.map(line => `(${line}) Tj T*`).join(' ')} ET`;
     const objects = [
@@ -245,7 +245,7 @@ function createPdf(lines: string[]): Buffer {
         '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
         '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
         `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
     ];
     let pdf = '%PDF-1.4\n';
     const offsets = objects.map((object, index) => {
@@ -259,17 +259,35 @@ function createPdf(lines: string[]): Buffer {
     return new Uint8Array(Buffer.from(pdf, 'latin1')) as Buffer;
 }
 
-describe('extractExposuresFromPdf', () => {
-    it('should return the exposures of the PDF text', async () => {
-        const pdf = createPdf([SECTION_HEADER, 'Ecopetrol S.A.Acciones ColombiaReal Local7.44%', 'Repsol S ARv. InternacionalEmisor Extranjero58.05%']);
-        await expect(extractExposuresFromPdf(pdf)).resolves.toEqual([
-            { name: 'Ecopetrol', type: 'Acciones Colombia', sector: 'Real Local', weight: 7.44 },
-            { name: 'Repsol', type: 'Rv. Internacional', sector: 'Emisor Extranjero', weight: 58.05 },
+describe('extractFactSheetFromPdf', () => {
+    const HOLDINGS = [SECTION_HEADER, 'Ecopetrol S.A.Acciones ColombiaReal Local7.44%', 'Repsol S ARv. InternacionalEmisor Extranjero58.05%'];
+    const EXPOSURES = [
+        { name: 'Ecopetrol', type: 'Acciones Colombia', sector: 'Real Local', weight: 7.44 },
+        { name: 'Repsol', type: 'Rv. Internacional', sector: 'Emisor Extranjero', weight: 58.05 },
+    ];
+
+    it('should return the exposures and the returns of the PDF text', async () => {
+        const pdf = createPdf([
+            'Noviembre 30 de 2026', 'Rentabilidad histórica del portafolio*', 'PortafolioBenchmark', 'Mes-10.47%2.81%', '1 año32.52%-', ...HOLDINGS,
         ]);
+        await expect(extractFactSheetFromPdf(pdf)).resolves.toEqual({
+            exposures: EXPOSURES,
+            returns: {
+                cutoff: '2026-11-30',
+                periods: [
+                    { period: 'Mes', annualized: -10.47, actual: -0.9, benchmarkAnnualized: 2.81, benchmarkActual: 0.23 },
+                    { period: '1 año', annualized: 32.52, actual: null, benchmarkAnnualized: null, benchmarkActual: null },
+                ],
+            },
+        });
     });
 
-    it.each([['a corrupt', 'not a pdf'], ['an empty', '']])('should return an empty array for %s PDF without throwing', async (_case, content) => {
-        await expect(extractExposuresFromPdf(Buffer.from(content))).resolves.toEqual([]);
+    it('should keep the exposures when the PDF has no returns', async () => {
+        await expect(extractFactSheetFromPdf(createPdf(HOLDINGS))).resolves.toEqual({ exposures: EXPOSURES, returns: null });
+    });
+
+    it.each([['a corrupt', 'not a pdf'], ['an empty', '']])('should return an empty fact sheet for %s PDF without throwing', async (_case, content) => {
+        await expect(extractFactSheetFromPdf(Buffer.from(content))).resolves.toEqual({ exposures: [], returns: null });
     });
 });
 

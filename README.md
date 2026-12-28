@@ -70,8 +70,10 @@ src/
 │   └── yahoo-finance-settings.ts # Mapeo de tickers/símbolos por portafolio
 └── lib/
     ├── browser.ts         # Instancia compartida Puppeteer / Chromium
+    ├── fact-sheet-returns.ts # Rentabilidades de la ficha: variación real y comparación con el benchmark
     ├── google-news.ts     # Noticias recientes vía RSS de Google News
     ├── news-context.ts    # Selección y formato de noticias por tema para el prompt
+    ├── news-links.ts      # Enlaces de noticias como identificadores en el prompt
     ├── news-planner.ts    # Búsquedas de noticias según la exposición del portafolio
     ├── pdf-parser.ts      # Inversiones de la ficha PDF: nombre, tipo, sector y peso
     ├── pdf-scraper.ts     # Obtención automatizada de fichas técnicas PDF
