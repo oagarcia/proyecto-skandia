@@ -60,17 +60,34 @@ export function extractExposuresFromText(text: string): Exposure[] {
     return [...exposures.values()].slice(0, MAX_HOLDINGS);
 }
 
-export interface FactSheet { exposures: Exposure[]; returns: FactSheetReturns | null; risk: PeriodRisk[] }
+const BENCHMARK = /Índice de referencia:([\s\S]*?)Horizonte recomendado:/;
+const NO_BENCHMARK = /^(?:No presenta|N\/A$)/i;
+const MAX_BENCHMARK_LENGTH = 500;
+
+/** Description of the benchmark, or null when the fact sheet has none. No I/O. */
+export function extractBenchmarkFromText(text: string): string | null {
+    const benchmark = text.match(BENCHMARK)?.[1].replace(/\s+/g, ' ').trim();
+    if (!benchmark || NO_BENCHMARK.test(benchmark)) return null;
+    // 🛡️ SENTINEL: A fact sheet with another format cannot fill the prompt with external text.
+    return benchmark.slice(0, MAX_BENCHMARK_LENGTH).trim();
+}
+
+export interface FactSheet { exposures: Exposure[]; benchmark: string | null; returns: FactSheetReturns | null; risk: PeriodRisk[] }
 
 export async function extractFactSheetFromPdf(pdfBuffer: Buffer): Promise<FactSheet> {
     try {
         const { text } = await pdf(pdfBuffer);
-        const factSheet = { exposures: extractExposuresFromText(text), returns: parseFactSheetReturns(text), risk: parseFactSheetRisk(text) };
+        const factSheet = {
+            exposures: extractExposuresFromText(text),
+            benchmark: extractBenchmarkFromText(text),
+            returns: parseFactSheetReturns(text),
+            risk: parseFactSheetRisk(text),
+        };
         console.log('[PDF Parser] Extracted fact sheet:', JSON.stringify(factSheet));
         return factSheet;
     } catch (error) {
         console.error('[PDF Parser] Error parsing PDF:', error);
-        return { exposures: [], returns: null, risk: [] };
+        return { exposures: [], benchmark: null, returns: null, risk: [] };
     }
 }
 

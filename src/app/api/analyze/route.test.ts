@@ -44,6 +44,7 @@ const API_KEY = 'test-api-key-1234567890';
 const WITH_SYMBOLS = 'FPV Acciones Grupo Cibest';
 const PDF = Buffer.from('%PDF-1.4 ficha');
 const EXPOSURES = [{ name: 'Grupo Cibest', type: 'Acciones Colombia', sector: 'Financiero Local', weight: 93.5 }];
+const BENCHMARK = 'MSCI Colcap en un 95% e IBR Overnight al 5%';
 const BANKS = [
     { name: 'Banco Bilbao Vizcaya Argentaria', type: 'Deuda Privada', sector: 'Financiero Local', weight: 25 },
     { name: 'Banco De Bogota', type: 'Deuda Privada', sector: 'Financiero Local', weight: 20 },
@@ -117,7 +118,7 @@ beforeEach(() => {
     vi.mocked(getBrowser).mockResolvedValue({ close: vi.fn().mockResolvedValue(undefined) } as never);
     vi.mocked(closeBrowser).mockResolvedValue(undefined);
     vi.mocked(getPortfolioPdf).mockResolvedValue({ pdfBase64: PDF.toString('base64'), pdfUrl: null });
-    vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: EXPOSURES, returns: RETURNS, risk: [] });
+    vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: EXPOSURES, benchmark: BENCHMARK, returns: RETURNS, risk: [] });
     vi.mocked(planNewsQueries).mockResolvedValue(QUERIES);
     vi.mocked(buildNewsContext).mockResolvedValue(`${GOOGLE_NEWS} [Fuente Noticia](${GOOGLE_URL})`);
     vi.mocked(fetchYahooFinanceDataForSymbols).mockResolvedValue(`${YAHOO_NEWS} [Fuente Yahoo Finance](${YAHOO_URL})`);
@@ -126,18 +127,18 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('POST /api/analyze - news planning', () => {
-    it('should plan the news from the portfolio name and the PDF exposures', async () => {
+    it('should plan the news from the portfolio name, the PDF exposures and its benchmark', async () => {
         await analyzeAndGetPrompt();
         expect(Buffer.compare(vi.mocked(extractFactSheetFromPdf).mock.calls[0][0], PDF)).toBe(0);
         expect(planNewsQueries).toHaveBeenCalledTimes(1);
-        expect(vi.mocked(planNewsQueries).mock.calls[0][0]).toEqual({ portfolioName: WITH_SYMBOLS, exposures: EXPOSURES });
+        expect(vi.mocked(planNewsQueries).mock.calls[0][0]).toEqual({ portfolioName: WITH_SYMBOLS, exposures: EXPOSURES, benchmark: BENCHMARK });
         expect(vi.mocked(buildNewsContext).mock.calls).toEqual([[QUERIES]]);
     });
 
-    it('should plan the news without exposures when there is no PDF', async () => {
+    it('should plan the news without exposures or benchmark when there is no PDF', async () => {
         vi.mocked(getPortfolioPdf).mockResolvedValue({ pdfBase64: null, pdfUrl: null });
         const prompt = await analyzeAndGetPrompt();
-        expect(vi.mocked(planNewsQueries).mock.calls[0][0]).toEqual({ portfolioName: WITH_SYMBOLS, exposures: [] });
+        expect(vi.mocked(planNewsQueries).mock.calls[0][0]).toEqual({ portfolioName: WITH_SYMBOLS, exposures: [], benchmark: null });
         expect(prompt).toContain('Titular de Google News');
     });
 
@@ -170,14 +171,14 @@ describe('POST /api/analyze - news sources', () => {
         ['the fixed symbols without a PDF', 'FPV Acciones Nuevas Tecnología', null, ['^IXIC', 'BST', 'IXN']],
     ])('should query Yahoo Finance with %s', async (_case, name, pdfBase64, symbols) => {
         vi.mocked(getPortfolioPdf).mockResolvedValue({ pdfBase64, pdfUrl: null });
-        vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: BANKS, returns: null, risk: [] });
+        vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: BANKS, benchmark: null, returns: null, risk: [] });
         await analyzeAndGetPrompt(name);
         expect(vi.mocked(fetchYahooFinanceDataForSymbols).mock.calls.map(call => call[0])).toEqual([symbols]);
     });
 
     it.each([
         ['the holdings have no symbols', () => vi.mocked(extractFactSheetFromPdf).mockResolvedValue({
-            exposures: [{ name: 'Grupo Argos', type: 'Acciones Colombia', sector: 'Real Local', weight: 60 }], returns: null, risk: [],
+            exposures: [{ name: 'Grupo Argos', type: 'Acciones Colombia', sector: 'Real Local', weight: 60 }], benchmark: null, returns: null, risk: [],
         })],
         ['there is no PDF', () => vi.mocked(getPortfolioPdf).mockResolvedValue({ pdfBase64: null, pdfUrl: null })],
     ])('should not query Yahoo Finance when %s', async (_case, arrange) => {
@@ -214,7 +215,7 @@ describe('POST /api/analyze - news sources', () => {
     });
 
     it('should describe the issuers inside noticias_externas before the Yahoo Finance news', async () => {
-        vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: BANKS, returns: null, risk: [] });
+        vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: BANKS, benchmark: null, returns: null, risk: [] });
         const description = describeYahooTargets(selectYahooTargets(WITH_SYMBOLS, BANKS));
         expect(description.split('\n')).toHaveLength(2);
         const prompt = await analyzeAndGetPrompt();
@@ -316,7 +317,7 @@ describe('POST /api/analyze - verified data', () => {
     });
 
     it.each([
-        ['the fact sheet has no returns', () => vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: EXPOSURES, returns: null, risk: [] })],
+        ['the fact sheet has no returns', () => vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: EXPOSURES, benchmark: null, returns: null, risk: [] })],
         ['there is no PDF', () => vi.mocked(getPortfolioPdf).mockResolvedValue({ pdfBase64: null, pdfUrl: null })],
     ])('should not insert returns when %s', async (_case, arrange) => {
         arrange();
@@ -330,7 +331,7 @@ describe('POST /api/analyze - verified data', () => {
         // Dentro del test: si falta la función, el resto del archivo se puede ejecutar
         const riskText = () => formatFactSheetRisk(RISK).trim();
         const mockFactSheet = (returns: FactSheetReturns | null, risk: PeriodRisk[]) =>
-            vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: EXPOSURES, returns, risk });
+            vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: EXPOSURES, benchmark: null, returns, risk });
 
         /** Comprueba que el análisis contiene estos bloques, en orden, separados solo por saltos de línea. */
         const expectBlocks = (analysis: string, blocks: string[]) => {

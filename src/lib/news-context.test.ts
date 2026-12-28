@@ -141,21 +141,35 @@ describe('buildNewsContext - selection', () => {
         expect(titles(await buildNewsContext([topic('Uno')]))).toEqual(['TITULAR']);
     });
 
+    // G1 solo tiene una noticia: su otro cupo pasa a G2 y los demás temas conservan el suyo
+    const GENERAL_TITLES = ['G1 1', 'G2 1', 'G2 2', 'G3 1', 'G4 1', 'G5 1'];
     it.each([
-        ['before', ['G1', 'G2', 'G3', 'Bolsa'], ['G1 1', 'G1 2', 'G2 1', 'Bolsa 1', 'Bolsa 2']],
-        ['after', ['Bolsa', 'G1', 'G2', 'G3'], ['Bolsa 1', 'Bolsa 2', 'G1 1', 'G1 2', 'G2 1']],
-    ])('should return at most 3 general context news when they come %s the weighted topics', async (_case, names, expected) => {
-        const weights: Record<string, number> = { Bolsa: 5, G1: 0, G2: -1.2, G3: 0 };
-        mockSearch(Object.fromEntries(names.map(name => [name, many(name, 5)])));
+        ['before', ['G1', 'G2', 'G3', 'G4', 'G5', 'Bolsa'], [...GENERAL_TITLES, 'Bolsa 1', 'Bolsa 2']],
+        ['after', ['Bolsa', 'G1', 'G2', 'G3', 'G4', 'G5'], ['Bolsa 1', 'Bolsa 2', ...GENERAL_TITLES]],
+    ])('should return at most 6 general context news when they come %s the weighted topics', async (_case, names, expected) => {
+        const weights: Record<string, number> = { Bolsa: 5, G1: 0, G2: -1.2, G3: 0, G4: 0, G5: 0 };
+        mockSearch(Object.fromEntries(names.map(name => [name, many(name, name === 'G1' ? 1 : 5)])));
         const result = await buildNewsContext(names.map(name => topic(name, weights[name])));
         expect(titles(result)).toEqual(expected);
-        expect(headings(result)).toHaveLength(3);
+        expect(headings(result)).toHaveLength(6);
+    });
+
+    it.each([
+        [[2]], [[2, 2]], [[2, 2, 2]], [[2, 2, 1, 1]], [[2, 1, 1, 1, 1]], [[1, 1, 1, 1, 1, 1]], [[1, 1, 1, 1, 1, 1, 0, 0]],
+    ])('should share the 6 general context news among the topics: %j', async counts => {
+        const names = counts.map((_, index) => `G${index + 1}`);
+        mockSearch(Object.fromEntries(['Bolsa', ...names].map(name => [name, many(name, 5)])));
+        // Los pesos 0 y negativos son contexto general por igual
+        const result = await buildNewsContext([topic('Bolsa', 95), ...names.map((name, index) => topic(name, index % 2 ? -1.2 : 0))]);
+        expect(titles(result)).toEqual([
+            ...many('Bolsa', 5), ...names.flatMap((name, index) => many(name, counts[index])),
+        ].map(({ title }) => title));
     });
 
     it('should not limit general context news when no topic has weight', async () => {
-        const names = ['G1', 'G2', 'G3'];
+        const names = ['G1', 'G2', 'G3', 'G4'];
         mockSearch(Object.fromEntries(names.map(name => [name, many(name, 5)])));
-        const result = await buildNewsContext([topic('G1', 0), topic('G2', -1.2), topic('G3', 0)]);
+        const result = await buildNewsContext([topic('G1', 0), topic('G2', -1.2), topic('G3', 0), topic('G4', 0)]);
         expect(titles(result)).toEqual(names.flatMap(name => many(name, 2)).map(({ title }) => title));
     });
 });

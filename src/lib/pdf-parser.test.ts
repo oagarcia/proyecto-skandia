@@ -1,7 +1,7 @@
 // @spec src/specs/lib/pdf-parser.spec.md
 import { describe, it, expect } from 'vitest';
 import {
-    extractExposuresFromText, extractFactSheetFromPdf, extractHoldingsFromText, hasHoldingsData, pdfHasHoldingsData,
+    extractBenchmarkFromText, extractExposuresFromText, extractFactSheetFromPdf, extractHoldingsFromText, hasHoldingsData, pdfHasHoldingsData,
 } from './pdf-parser';
 
 // Tests de la lógica pura de parseo de texto (sin I/O de PDF)
@@ -237,6 +237,66 @@ describe('extractExposuresFromText', () => {
     });
 });
 
+describe('extractBenchmarkFromText', () => {
+    const HORIZON = 'Horizonte recomendado: El Horizonte de inversión es mayor a 5 años';
+    const extract = (content: string) => extractBenchmarkFromText(`Ficha técnica\nÍndice de referencia:${content}\n${HORIZON}\nOtra sección`);
+
+    // Textos reales de fichas publicadas
+    it.each([
+        [
+            'global stocks',
+            ' El índice de referencia es un benchmark teórico compuesto por el índice accionario MSCI\nACWI INDEX en un 95%, IBR Overnight al 5% y exposición cambiaria a dólar del 30%.',
+            'El índice de referencia es un benchmark teórico compuesto por el índice accionario MSCI ACWI INDEX en un 95%, IBR Overnight al 5% y exposición cambiaria a dólar del 30%.',
+        ],
+        [
+            'international bonds',
+            ' Este portafolio tiene como referencia en renta fija internacional al 50% iShares Global Corp\nBond ETF y 50% iShares US Treasury Bond ETF - 100% descubierto.',
+            'Este portafolio tiene como referencia en renta fija internacional al 50% iShares Global Corp Bond ETF y 50% iShares US Treasury Bond ETF - 100% descubierto.',
+        ],
+    ])('should return the benchmark of a published fact sheet (%s)', (_case, content, expected) => {
+        expect(extract(content)).toBe(expected);
+    });
+
+    it('should trim the text and collapse line breaks and repeated spaces', () => {
+        expect(extract('  \n  MSCI   Emerging \n\n Markets\r\nIndex  al 95%  \n ')).toBe('MSCI Emerging Markets Index al 95%');
+    });
+
+    it.each([
+        ['both titles are missing', 'Ficha técnica\nMSCI ACWI INDEX'],
+        ['the benchmark title is missing', `MSCI ACWI INDEX\n${HORIZON}`],
+        ['the horizon title is missing', 'Índice de referencia: MSCI ACWI INDEX\nOtra sección'],
+        ['the horizon title is only before the benchmark', `${HORIZON}\nÍndice de referencia: MSCI ACWI INDEX`],
+        ['there is no text between the titles', `Índice de referencia:${HORIZON}`],
+        ['there are only spaces between the titles', `Índice de referencia:  \n \n${HORIZON}`],
+        ['the text is empty', ''],
+    ])('should return null when %s', (_case, text) => {
+        expect(extractBenchmarkFromText(text)).toBeNull();
+    });
+
+    it.each([
+        'No presenta índice', 'NO PRESENTA ÍNDICE', 'no presenta', 'No\npresenta índice de referencia', 'N/A', 'n/a',
+    ])('should return null when the fact sheet says it has no benchmark (%j)', content => {
+        expect(extract(` ${content}`)).toBeNull();
+    });
+
+    it('should keep a benchmark that only contains "no presenta" in the middle', () => {
+        expect(extract(' MSCI World al 100%, no presenta cobertura')).toBe('MSCI World al 100%, no presenta cobertura');
+    });
+
+    it('should return at most 500 characters', () => {
+        const limit = 'x'.repeat(500);
+        expect(extract(` ${limit}`)).toBe(limit);
+        expect(extract(` ${limit}y`)).toBe(limit);
+        expect(extract(` ${limit}${'\ny'.repeat(5000)}`)).toBe(limit);
+    });
+
+    it('should apply the limit to the text without repeated spaces and leave no space at the end', () => {
+        const words = `${'a'.repeat(249)} ${'b'.repeat(250)}`;
+        expect(extract(` ${words.replace(' ', '   \n  ')}`)).toBe(words);
+        expect(extract(` ${'a'.repeat(499)} resto`)).toBe('a'.repeat(499));
+    });
+});
+
 /** PDF mínimo de una página con estas líneas (solo Latin-1, sin paréntesis). */
 function createPdf(lines: string[]): Buffer {
     const stream = `BT /F1 10 Tf 14 TL 40 760 Td ${lines.map(line => `(${line}) Tj T*`).join(' ')} ET`;
@@ -272,6 +332,7 @@ describe('extractFactSheetFromPdf', () => {
         ]);
         await expect(extractFactSheetFromPdf(pdf)).resolves.toEqual({
             exposures: EXPOSURES,
+            benchmark: null,
             returns: {
                 cutoff: '2026-11-30',
                 periods: [
@@ -294,12 +355,27 @@ describe('extractFactSheetFromPdf', () => {
         expect(factSheet.risk).toEqual([{ period: '1 año', volatility: 30.25, ratio: 1.08, benchmarkVolatility: 39.43, benchmarkRatio: 1.15 }]);
     });
 
+    it('should return the benchmark of the PDF text', async () => {
+        const pdf = createPdf([
+            'Índice de referencia: El índice de referencia es un benchmark teórico compuesto por el índice accionario MSCI',
+            'ACWI INDEX en un 95%, IBR Overnight al 5% y exposición cambiaria a dólar del 30%.',
+            'Horizonte recomendado: El Horizonte de inversión es mayor a 5 años',
+            ...HOLDINGS,
+        ]);
+        await expect(extractFactSheetFromPdf(pdf)).resolves.toEqual({
+            exposures: EXPOSURES,
+            benchmark: 'El índice de referencia es un benchmark teórico compuesto por el índice accionario MSCI ACWI INDEX en un 95%, IBR Overnight al 5% y exposición cambiaria a dólar del 30%.',
+            returns: null,
+            risk: [],
+        });
+    });
+
     it('should keep the exposures when the PDF has no returns', async () => {
-        await expect(extractFactSheetFromPdf(createPdf(HOLDINGS))).resolves.toEqual({ exposures: EXPOSURES, returns: null, risk: [] });
+        await expect(extractFactSheetFromPdf(createPdf(HOLDINGS))).resolves.toEqual({ exposures: EXPOSURES, benchmark: null, returns: null, risk: [] });
     });
 
     it.each([['a corrupt', 'not a pdf'], ['an empty', '']])('should return an empty fact sheet for %s PDF without throwing', async (_case, content) => {
-        await expect(extractFactSheetFromPdf(Buffer.from(content))).resolves.toEqual({ exposures: [], returns: null, risk: [] });
+        await expect(extractFactSheetFromPdf(Buffer.from(content))).resolves.toEqual({ exposures: [], benchmark: null, returns: null, risk: [] });
     });
 });
 

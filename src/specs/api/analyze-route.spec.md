@@ -2,7 +2,7 @@
 
 **Archivo:** `src/app/api/analyze/route.ts`
 **Creada:** 2026-04-14
-**Última revisión:** 2026-12-27
+**Última revisión:** 2026-12-28
 **Estado:** ACTIVE
 
 ## Propósito
@@ -55,7 +55,7 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 - MUST retornar en `pdfUrl` el PDF embebido como `data:` URL construido con `buildPdfDataUrl` (`src/lib/portfolio-pdf-link.ts`), o `null` si no se obtuvo el PDF
 
 **Lógica de noticias:**
-- MUST planear las búsquedas con `planNewsQueries`, a partir del nombre del portafolio y las inversiones del PDF (`extractFactSheetFromPdf`, o `[]` si no hay PDF), y obtener las noticias con `buildNewsContext`
+- MUST planear las búsquedas con `planNewsQueries`, a partir del nombre del portafolio y las inversiones y el índice de referencia del PDF (`extractFactSheetFromPdf`, o `[]` y `null` si no hay PDF), y obtener las noticias con `buildNewsContext`
 - MUST hacer la llamada de planeación con la clave del usuario, el modelo `aiSettings.newsPlannerModel` y un timeout de 10 segundos
 - MUST incluir en el prompt tanto las noticias de Google News como las de Yahoo Finance. Los símbolos los elige `selectYahooTargets` con el nombre del portafolio y las inversiones del PDF; sin símbolos no se consulta Yahoo Finance. Una fuente vacía o que falla no afecta a la otra
 - MUST incluir el texto de `describeYahooTargets` dentro de `<noticias_externas>`, antes de las noticias de Yahoo Finance, si estas no están vacías: sus nombres vienen de la ficha
@@ -122,7 +122,7 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 
 | Regla | Archivo de test | Nombre del test | Estado |
 |-------|-----------------|-----------------|--------|
-| MUST planear con `planNewsQueries` y obtener las noticias con `buildNewsContext` | `src/app/api/analyze/route.test.ts` | `"should plan the news from the portfolio name and the PDF exposures"`, `"should plan the news without exposures when there is no PDF"` | COVERED |
+| MUST planear con `planNewsQueries` (nombre, inversiones e índice de referencia del PDF, o `[]` y `null` sin PDF) y obtener las noticias con `buildNewsContext` | `src/app/api/analyze/route.test.ts` | `"should plan the news from the portfolio name, the PDF exposures and its benchmark"`, `"should plan the news without exposures or benchmark when there is no PDF"` | COVERED |
 | MUST planear con la clave del usuario, `aiSettings.newsPlannerModel` y timeout de 10 segundos | `src/app/api/analyze/route.test.ts` | `"should plan with the user key, the planner model and a 10 second timeout"` | COVERED |
 | MUST incluir las noticias de Google News y de Yahoo Finance | `src/app/api/analyze/route.test.ts` | `"should include both Google News and Yahoo Finance in the prompt"`, `"should query Yahoo Finance with %s"`, `"should not query Yahoo Finance when %s"` | COVERED |
 | MUST obtener primero el PDF y después Google News y Yahoo Finance en paralelo | `src/app/api/analyze/route.test.ts` | `"should get the PDF first and then Google News and Yahoo Finance in parallel"` | COVERED |
@@ -198,3 +198,4 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | 2026-12-27 | El código muestra el riesgo frente al benchmark en la sección 3; reglas para las noticias con solo titular y menos relleno |
 | 2026-12-27 | Rentabilidades recientes con 2 decimales, valor actual del fondo por encima del de la ficha, y efecto de las noticias según la inversión del portafolio |
 | 2026-12-27 | Yahoo Finance se consulta según las inversiones de la ficha, después del PDF; el prompt distingue acciones y deuda |
+| 2026-12-28 | El índice de referencia de la ficha también se usa para planear las noticias |
