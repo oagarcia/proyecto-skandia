@@ -61,7 +61,6 @@ Ejecuta las búsquedas del plan y arma el texto de noticias para el prompt de Ge
 ## Gaps y decisiones pendientes
 
 <!-- GAP: Google News solo aporta titulares; el contenido de los artículos no se lee. -->
-<!-- GAP: Google rechazó 2 búsquedas con 429 en las pruebas del 2026-12-27 y no se repitió en 110 peticiones más. No hay reintento: ese tema se omite y queda en el log. Revisar si aparece en producción. -->
 
 ---
 

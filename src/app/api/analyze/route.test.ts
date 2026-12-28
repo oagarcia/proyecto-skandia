@@ -1,5 +1,5 @@
 // @spec src/specs/api/analyze-route.spec.md
-// Cubre la "Lógica de noticias", las "Rentabilidades en el prompt" y las "Instrucciones de noticias y veredicto". Todas las dependencias externas están simuladas.
+// Cubre la "Lógica de noticias", los "Límites de tiempo", las "Rentabilidades en el prompt" y las "Instrucciones de noticias y veredicto". Todas las dependencias externas están simuladas.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 interface GeminiCall { apiKey: string; params: { model: string }; options?: { timeout?: number }; contents: unknown }
@@ -19,7 +19,7 @@ vi.mock('@google/generative-ai', () => ({
         }
     },
 }));
-vi.mock('@/lib/browser', () => ({ getBrowser: vi.fn() }));
+vi.mock('@/lib/browser', () => ({ getBrowser: vi.fn(), closeBrowser: vi.fn() }));
 vi.mock('@/lib/pdf-scraper', () => ({ getPortfolioPdf: vi.fn() }));
 vi.mock('@/lib/pdf-parser', () => ({ extractExposuresFromPdf: vi.fn() }));
 vi.mock('@/lib/news-planner', () => ({ planNewsQueries: vi.fn() }));
@@ -29,9 +29,9 @@ vi.mock('@/lib/yahoo-finance', () => ({
     fetchYahooFinanceData: vi.fn(),
 }));
 
-import { POST } from './route';
+import { maxDuration, POST } from './route';
 import { aiSettings } from '@/config/ai-settings';
-import { getBrowser } from '@/lib/browser';
+import { closeBrowser, getBrowser } from '@/lib/browser';
 import { buildNewsContext } from '@/lib/news-context';
 import { planNewsQueries, type NewsQuery } from '@/lib/news-planner';
 import { extractExposuresFromPdf } from '@/lib/pdf-parser';
@@ -56,9 +56,8 @@ const collectText = (value: unknown): string => {
     return value && typeof value === 'object' ? Object.values(value).map(collectText).join('\n') : '';
 };
 
-async function analyzeAndGetPrompt(name = WITH_SYMBOLS): Promise<string> {
-    geminiCalls.length = 0;
-    const response = await POST(new Request('http://localhost/api/analyze', {
+function post(name: string, model?: string) {
+    return POST(new Request('http://localhost/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-forwarded-for': `10.0.0.${++requestCount}` },
         body: JSON.stringify({
@@ -70,9 +69,14 @@ async function analyzeAndGetPrompt(name = WITH_SYMBOLS): Promise<string> {
                 returns: { daily: '0.11%', monthly: '-2.22%', sixMonths: '3.33%', yearly: '44.44%' },
             },
             apiKey: API_KEY,
-            model: 'gemini-2.5-flash-lite',
+            model,
         }),
     }));
+}
+
+async function analyzeAndGetPrompt(name = WITH_SYMBOLS): Promise<string> {
+    geminiCalls.length = 0;
+    const response = await post(name, 'gemini-2.5-flash-lite');
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ success: true, analysis: expect.stringContaining('# Análisis') });
     expect(geminiCalls).toHaveLength(1);
@@ -96,6 +100,7 @@ beforeEach(() => {
     for (const method of ['log', 'warn', 'error'] as const) vi.spyOn(console, method).mockImplementation(() => {});
     generateContent.mockResolvedValue({ response: { text: () => '# Análisis' } });
     vi.mocked(getBrowser).mockResolvedValue({ close: vi.fn().mockResolvedValue(undefined) } as never);
+    vi.mocked(closeBrowser).mockResolvedValue(undefined);
     vi.mocked(getPortfolioPdf).mockResolvedValue({ pdfBase64: PDF.toString('base64'), pdfUrl: null });
     vi.mocked(extractExposuresFromPdf).mockResolvedValue(EXPOSURES);
     vi.mocked(planNewsQueries).mockResolvedValue(QUERIES);
@@ -186,6 +191,90 @@ describe('POST /api/analyze - news sources', () => {
         expect(await analyzeAndGetPrompt()).toContain(WITH_SYMBOLS);
         expect(planNewsQueries).toHaveBeenCalled();
         expect(fetchYahooFinanceDataForSymbols).toHaveBeenCalled();
+    });
+});
+
+describe('POST /api/analyze - time limits', () => {
+    const TIMEOUT_BODY = { success: false, error: 'El modelo tardó demasiado en responder. Intenta de nuevo o elige otro modelo.' };
+    const never = () => new Promise<never>(() => {});
+
+    beforeEach(() => {
+        // setImmediate es real: deja terminar las promesas sin mover el reloj
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    async function advance(ms: number) {
+        await vi.advanceTimersByTimeAsync(ms);
+        for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve));
+    }
+
+    /** Inicia el análisis sin esperarlo: `response` queda sin definir hasta que termine. */
+    function start(model?: string) {
+        const state: { response?: Response } = {};
+        void post(WITH_SYMBOLS, model).then(response => { state.response = response; });
+        return state;
+    }
+
+    it('should declare a maximum duration of 300 seconds', () => {
+        expect(maxDuration).toBe(300);
+    });
+
+    it('should respond 504 when the model does not answer in 200 seconds', async () => {
+        generateContent.mockImplementation(never);
+        const state = start('gemini-2.5-flash-lite');
+        await advance(199_900);
+        expect(generateContent).toHaveBeenCalledTimes(1);
+        expect(state.response).toBeUndefined();
+        await advance(200);
+        expect(state.response?.status).toBe(504);
+        expect(await state.response?.json()).toEqual(TIMEOUT_BODY);
+    });
+
+    it('should accept an answer that arrives before 200 seconds', async () => {
+        generateContent.mockImplementation(() => new Promise(resolve => {
+            setTimeout(() => resolve({ response: { text: () => '# Análisis' } }), 199_000);
+        }));
+        const state = start('gemini-2.5-flash-lite');
+        await advance(199_100);
+        expect(state.response?.status).toBe(200);
+    });
+
+    it.each([
+        ['the first model exceeds the limit and the others fail', 1],
+        ['the first model fails and the second exceeds the limit', 2],
+    ])('should respond 504 when %s', async (_case, hungCall) => {
+        generateContent.mockImplementation(async () => {
+            if (generateContent.mock.calls.length === hungCall) return never();
+            throw new Error('[429 Too Many Requests] quota');
+        });
+        const state = start();
+        await advance(220_000);
+        expect(state.response?.status).toBe(504);
+        expect(await state.response?.json()).toEqual(TIMEOUT_BODY);
+    });
+
+    it('should not respond 504 when the models fail without exceeding the limit', async () => {
+        generateContent.mockRejectedValue(new Error('fallo del modelo'));
+        const state = start();
+        await advance(100_000);
+        expect(state.response).toBeDefined();
+        expect(state.response?.status).not.toBe(504);
+    });
+
+    it.each([
+        ['succeeds', async () => ({ response: { text: () => '# Análisis' } })],
+        ['fails', async () => { throw new Error('fallo del modelo'); }],
+        ['exceeds the limit', never],
+    ])('should close the shared browser with closeBrowser when the model %s', async (_case, reply) => {
+        const browser = { close: vi.fn().mockResolvedValue(undefined) };
+        vi.mocked(getBrowser).mockResolvedValue(browser as never);
+        generateContent.mockImplementation(reply);
+        const state = start('gemini-2.5-flash-lite');
+        await advance(200_100);
+        expect(state.response).toBeDefined();
+        expect(vi.mocked(closeBrowser).mock.calls).toEqual([[browser]]);
+        expect(browser.close).not.toHaveBeenCalled();
     });
 });
 

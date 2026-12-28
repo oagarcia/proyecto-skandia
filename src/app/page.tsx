@@ -348,9 +348,12 @@ const AnalysisModal = ({ portfolio, onClose }: { portfolio: Portfolio; onClose: 
         body: JSON.stringify({ portfolio, apiKey, model: selectedModel }),
       });
 
-      const data = await res.json();
+      // The platform answers with plain text when it cuts a slow analysis
+      const data = await res.json().catch(() => null);
 
-      if (data.success) {
+      if (!data) {
+        setError(res.status === 504 ? 'El análisis tardó demasiado. Intenta de nuevo.' : 'Error al generar el análisis');
+      } else if (data.success) {
         setAnalysis(data.analysis);
         if (data.pdfUrl) setPdfUrl(data.pdfUrl);
       } else {

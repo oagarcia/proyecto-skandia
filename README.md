@@ -78,6 +78,7 @@ src/
     ├── prompt-safety.ts   # Aislamiento de contenido externo en los prompts
     ├── rate-limit.ts      # Control de tasa de peticiones e IP LRU eviction
     ├── skandia-funds.ts   # Cliente de la API de rentabilidades de Skandia (catálogo y series)
+    ├── timeout.ts         # Límite de tiempo para operaciones externas
     ├── validation.ts      # Validadores estrictos para llaves, fechas e insumos
     └── yahoo-finance.ts   # Extractor concurrente limitado (p-limit) para Yahoo Finance
 ```

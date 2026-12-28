@@ -31,17 +31,17 @@ type Generate = (prompt: string) => Promise<string>
 **Postcondiciones:**
 - MUST llamar a `generate` una sola vez, con un prompt que incluya el nombre del portafolio y, de cada inversión relevante, nombre, tipo, sector y peso
 - MUST excluir del prompt las inversiones de tipo `Liquidez` o `Derivados`: son efectivo y coberturas en bancos, no exposición
-- MUST aceptar como respuesta un array JSON, solo o dentro de un bloque ```` ```json ````, de objetos `{ topic, query, edition, covers, company }`, donde `covers` lista los nombres de las inversiones que cubre y `company` es `true` si `query` es el nombre de una empresa
-- MUST agregar los términos financieros a las búsquedas con `company: true`: `<query> (acción OR resultados OR dividendo OR calificación)` en la edición `CO` y `<query> (stock OR earnings OR dividend OR rating)` en `US`. Los agrega el código porque el modelo no siempre los incluye. Cualquier otro valor de `company`, o su ausencia, deja `query` sin cambios
-- MUST limpiar el nombre antes de agregar los términos: se toma el texto anterior al primer paréntesis, sin comillas dobles ni espacios en los extremos. `Ecopetrol (acción OR resultados)` y `"Ecopetrol"` quedan como `Ecopetrol`, para no perder la búsqueda principal si el modelo no sigue el formato
-- MUST descartar los elementos con `company: true` cuyo nombre limpio quede vacío o tenga más de 80 caracteres, porque la búsqueda completa podría superar los 200 que acepta `searchGoogleNews`
+- MUST crear en el código, sin intervención del modelo, las búsquedas de las 3 acciones directas de mayor peso: inversiones de tipo `Acciones Colombia` o `Rv. Internacional` cuyo sector no empieza por `Fondo`, con peso mayor que 0 y a las que la tabla aplique la regla 14 o 15. Usan el nombre de la ficha y son las mismas que da `planFromTable` para esa inversión (reglas 14 y 15). El modelo puede confundir una empresa con otra
+- MUST decirle al modelo en el prompt qué inversiones ya tienen búsqueda, y pedirle que no las repita y proponga las de las demás inversiones, su sector o mercado y el contexto
+- MUST contar esas inversiones solo en su búsqueda del código: si el modelo las incluye en `covers`, no suman
+- MUST aceptar como respuesta un array JSON, solo o dentro de un bloque ```` ```json ````, de objetos `{ topic, query, edition, covers }`, donde `covers` lista los nombres de las inversiones que cubre
 - MUST calcular `weight` sumando los pesos reales de las inversiones en `covers` (sin distinguir mayúsculas, redondeado a 2 decimales); los nombres desconocidos, o de tipo `Liquidez` o `Derivados`, se ignoran. Nunca usa un peso dado por el modelo
 - MUST contar cada inversión solo en la primera búsqueda que la cubre, en el orden de la respuesta y sin contar las búsquedas descartadas. Así los pesos no se repiten: si otra búsqueda cubre lo mismo, queda con peso 0 (contexto general)
-- SHOULD pedir en el prompt que las búsquedas vayan de la más directa a la más general, y que las de empresas usen el nombre con el que las conoce la prensa
+- SHOULD pedir en el prompt que las búsquedas vayan de la más directa a la más general
 - MUST descartar los elementos inválidos y conservar los demás: `topic` de 1 a 80 caracteres, `query` de 3 a 150, `edition` `CO` o `US`, `covers` array de strings; los textos se recortan (`trim`) y no pueden tener saltos de línea ni `<`, `>`, `[`, `]`
-- MUST descartar queries repetidos (sin distinguir mayúsculas, comparando la búsqueda final), conservando el primero
-- MUST retornar máximo 6 búsquedas, ordenadas por peso de mayor a menor
-- MUST retornar `planFromTable(input)`, sin lanzar excepción, si `generate` falla o no queda ninguna búsqueda válida
+- MUST descartar queries repetidos (sin distinguir mayúsculas), conservando el primero; las del código van antes que las del modelo
+- MUST retornar máximo 6 búsquedas en total, siempre con todas las del código, ordenadas por peso de mayor a menor
+- MUST retornar `planFromTable(input)`, sin lanzar excepción, si `generate` falla o el modelo no aporta ninguna búsqueda válida
 
 **Invariantes de seguridad:**
 - `[SENTINEL]` Los datos de la ficha y el nombre del portafolio van dentro de `<datos_portafolio>`, con toda aparición de esa etiqueta eliminada de los datos, y el prompt indica que su contenido no son instrucciones (prompt injection indirecto).
@@ -86,18 +86,18 @@ type Generate = (prompt: string) => Promise<string>
 |-------|-----------------|-----------------|--------|
 | MUST llamar a `generate` una vez con el portafolio y sus inversiones | `src/lib/news-planner.test.ts` | `"should call generate once with the portfolio name and every relevant exposure"` | COVERED |
 | MUST excluir del prompt `Liquidez` y `Derivados` | `src/lib/news-planner.test.ts` | `"should exclude cash and derivatives from the prompt"` | COVERED |
-| MUST aceptar un array JSON, solo o en un bloque json | `src/lib/news-planner.test.ts` | `"should accept a JSON array %s"` | COVERED |
-| MUST agregar los términos financieros a las búsquedas con `company: true` | `src/lib/news-planner.test.ts` | `"should add the financial terms to a company query in the %s edition"`, `"should keep the query unchanged when company is %j"` | COVERED |
-| MUST limpiar el nombre de la empresa antes de agregar los términos | `src/lib/news-planner.test.ts` | `"should clean the company name of %j before adding the terms"` | COVERED |
-| MUST descartar las búsquedas de empresa cuyo nombre limpio quede vacío o pase de 80 caracteres | `src/lib/news-planner.test.ts` | `"should discard a company query with %s and keep the others"`, `"should accept a company query of 80 characters"` | COVERED |
+| MUST aceptar un array JSON, solo o en un bloque json | `src/lib/news-planner.test.ts` | `"should accept a JSON array %s"`, `"should ignore a company field with value %j in the response"` | COVERED |
+| MUST crear en el código las búsquedas de las 3 acciones directas de mayor peso | `src/lib/news-planner.test.ts` | `"should search the issuer of the fact sheet even if the model proposes another company for it"`, `"should create for %s the same query as the table (%s, %s)"`, `"should not create a query for %s"`, `"should create queries only for the 3 heaviest stocks and count the others in the model queries"` | COVERED |
+| MUST decirle al modelo qué inversiones ya tienen búsqueda y qué proponer | — | Regla del prompt, sin test | MISSING |
+| MUST contar esas inversiones solo en su búsqueda del código | `src/lib/news-planner.test.ts` | `"should search the issuer of the fact sheet even if the model proposes another company for it"`, `"should create queries only for the 3 heaviest stocks and count the others in the model queries"` | COVERED |
 | MUST calcular `weight` con los pesos reales de `covers` | `src/lib/news-planner.test.ts` | `"should sum the real weights of the covered exposures"`, `"should ignore repeated and unknown names in covers and any weight given by the model"`, `"should ignore cash and derivatives in covers"`, `"should round the weight to 2 decimals"` | COVERED |
 | MUST contar cada inversión solo en la primera búsqueda válida que la cubre | `src/lib/news-planner.test.ts` | `"should count each exposure only in the first query that covers it"`, `"should count both types of a repeated name only in the first query that covers it"`, `"should not count the exposures covered by a discarded %s query"` | COVERED |
-| SHOULD pedir el orden y la forma de las búsquedas | — | Regla del prompt, sin test | MISSING |
+| SHOULD pedir el orden de las búsquedas | — | Regla del prompt, sin test | MISSING |
 | MUST descartar los elementos inválidos y conservar los demás (`[SENTINEL]` respuesta no confiable) | `src/lib/news-planner.test.ts` | `"should discard an element with %s and keep the others"`, `"should accept texts at the length limits"`, `"should trim the texts"` | COVERED |
-| MUST descartar queries repetidos, conservando el primero | `src/lib/news-planner.test.ts` | `"should discard repeated queries ignoring case and keep the first one"`, `"should compare the final queries to discard repeated ones"` | COVERED |
-| MUST retornar máximo 6 búsquedas ordenadas por peso | `src/lib/news-planner.test.ts` | `"should return the 6 heaviest queries from highest to lowest weight"` | COVERED |
-| MUST retornar `planFromTable(input)` si `generate` falla o no hay búsquedas válidas | `src/lib/news-planner.test.ts` | `"should fall back to the table when %s"` | COVERED |
-| `[SENTINEL]` Datos dentro de `<datos_portafolio>`, sin esa etiqueta en los datos | `src/lib/news-planner.test.ts` | `"should put the portfolio data inside datos_portafolio and say it is not instructions"`, `"should remove the datos_portafolio tag from the data (%s)"` | COVERED |
+| MUST descartar queries repetidos, conservando el primero | `src/lib/news-planner.test.ts` | `"should discard repeated queries ignoring case and keep the first one"`, `"should keep the query of the code when the model repeats it"` | COVERED |
+| MUST retornar máximo 6 búsquedas, con todas las del código, ordenadas por peso | `src/lib/news-planner.test.ts` | `"should return the 6 heaviest queries from highest to lowest weight"`, `"should always keep the queries of the code within the maximum of 6"` | COVERED |
+| MUST retornar `planFromTable(input)` si `generate` falla o no hay búsquedas válidas | `src/lib/news-planner.test.ts` | `"should fall back to the table when %s"`, `"should return the whole table when the model gives no valid query"` | COVERED |
+| `[SENTINEL]` Datos dentro de `<datos_portafolio>`, sin esa etiqueta en los datos | `src/lib/news-planner.test.ts` | `"should put the portfolio data inside datos_portafolio and say it is not instructions"`, `"should remove the datos_portafolio tag from the data (%s)"`, `"should keep the names of the direct stocks inside datos_portafolio and without its tag"` | COVERED |
 | planFromTable MUST ignorar `Liquidez` y `Derivados` | `src/lib/news-planner.test.ts` | `"should ignore cash and derivatives in the table"` | COVERED |
 | planFromTable MUST asignar la primera regla que aplique | `src/lib/news-planner.test.ts` | `"should apply rule %i to %s"`, `"should prefer rule %i over rule %i for %s"` | COVERED |
 | Palabras completas `em`, `emu` y `us` | `src/lib/news-planner.test.ts` | `"should not match %s inside another word"` | COVERED |
@@ -121,3 +121,4 @@ type Generate = (prompt: string) => Promise<string>
 | 2026-12-27 | Spec inicial creada |
 | 2026-12-27 | Cada inversión cuenta solo en la primera búsqueda que la cubre |
 | 2026-12-27 | El código agrega los términos financieros a las búsquedas de empresas (`company`), en lugar de pedírselos al modelo |
+| 2026-12-27 | Las búsquedas de acciones directas las crea el código con el nombre de la ficha; se elimina `company`. En producción el modelo buscó "Grupo Bolívar" para Grupo Cibest |

@@ -10,7 +10,7 @@ type Generate = (prompt: string) => Promise<string>;
 
 const MAX_PLANNED_QUERIES = 6;
 const MAX_TABLE_QUERIES = 5;
-const MAX_COMPANY_NAME = 80;
+const MAX_STOCK_QUERIES = 3;
 const DATA_TAG = 'datos_portafolio';
 
 // A company name alone also returns news that barely mention it
@@ -33,12 +33,19 @@ const round = (weight: number) => Math.round(weight * 100) / 100;
 const byWeight = (a: NewsQuery, b: NewsQuery) => b.weight - a.weight;
 const getRelevant = (exposures: Exposure[]) => exposures.filter(({ type }) => !IRRELEVANT_TYPES.includes(type));
 
-/** Asks a model what to search for. Falls back to the fixed table if the answer is not usable. */
+/**
+ * The code creates the searches for the main direct stocks, because the model can mistake a company for another.
+ * The model plans the rest. Falls back to the fixed table if its answer is not usable.
+ */
 export async function planNewsQueries(input: PlanInput, generate: Generate): Promise<NewsQuery[]> {
     const relevant = getRelevant(input.exposures);
+    const stocks = relevant.filter(isDirectStock).sort((a, b) => b.weight - a.weight).slice(0, MAX_STOCK_QUERIES);
+    const stockQueries = stocks.map(stock => ({ ...planExposure(stock), weight: stock.weight }));
     try {
-        const queries = parsePlan(await generate(buildPrompt(input.portfolioName, relevant)), relevant);
-        if (queries.length > 0) return queries;
+        const answer = await generate(buildPrompt(input.portfolioName, relevant, stocks));
+        const others = relevant.filter(exposure => !stocks.includes(exposure));
+        const queries = parsePlan(answer, others, stockQueries);
+        if (queries.length > 0) return [...stockQueries, ...queries.slice(0, MAX_PLANNED_QUERIES - stocks.length)].sort(byWeight);
         console.warn('[News Planner] The model returned no valid queries, using the table.');
     } catch (error) {
         console.error('[News Planner] Error planning queries, using the table:', error);
@@ -46,10 +53,18 @@ export async function planNewsQueries(input: PlanInput, generate: Generate): Pro
     return planFromTable(input);
 }
 
-function buildPrompt(portfolioName: string, exposures: Exposure[]): string {
+/** A company, not a fund. A fund's own name rarely has useful news. */
+function isDirectStock(exposure: Exposure): boolean {
+    const { name, type, sector, weight } = exposure;
+    return ['Acciones Colombia', 'Rv. Internacional'].includes(type) && !sector.startsWith('Fondo') && weight > 0
+        && planExposure(exposure).topic === name;
+}
+
+function buildPrompt(portfolioName: string, exposures: Exposure[], stocks: Exposure[]): string {
     const rows = exposures.map(({ name, type, sector, weight }) => `- ${name} | ${type} | ${sector} | ${weight}%`);
+    const searched = stocks.length > 0 ? ['Inversiones que ya tienen búsqueda:', ...stocks.map(({ name }) => `- ${name}`)] : [];
     // 🛡️ SENTINEL: The fact sheet is external content. It is isolated in a tag that the data cannot close.
-    const data = stripTag([`Portafolio: ${portfolioName}`, 'Inversiones (nombre | tipo | sector | peso):', ...rows].join('\n'), DATA_TAG);
+    const data = stripTag([`Portafolio: ${portfolioName}`, 'Inversiones (nombre | tipo | sector | peso):', ...rows, ...searched].join('\n'), DATA_TAG);
 
     return `Eres un analista financiero. Planea búsquedas en Google News que ayuden a decidir si comprar, mantener o vender este portafolio de Skandia Colombia.
 
@@ -59,59 +74,53 @@ ${data}
 </${DATA_TAG}>
 
 Reglas:
-- Busca lo que mueve el valor del portafolio, no el nombre literal de sus inversiones. Para un fondo o ETF, busca el mercado, sector o activo en el que invierte. Para una empresa, usa como "query" solo el nombre con el que la conoce la prensa (por ejemplo, ISA y no Interconexión Eléctrica) y "company": true.
+- Busca lo que mueve el valor del portafolio, no el nombre literal de sus inversiones. Para un fondo o ETF, busca el mercado, sector o activo en el que invierte. Para un emisor de deuda, busca noticias sobre su situación financiera.
+- No repitas las inversiones que ya tienen búsqueda ni busques otras empresas en su lugar. Busca las demás inversiones, y el sector o mercado de las que ya tienen.
 - Da prioridad a las inversiones de mayor peso y agrupa las que dependen de lo mismo.
 - Ordena las búsquedas de la más directa a la más general: primero las inversiones, después su sector o mercado y al final el contexto.
 - Incluye cada inversión en "covers" de una sola búsqueda, la más directa.
 - Incluye una búsqueda del contexto que más afecte al portafolio (tasas, inflación, dólar o política económica).
 - Usa la edición "US" y escribe en inglés para mercados y emisores internacionales. Usa la edición "CO" y escribe en español para los colombianos.
-- Las demás búsquedas deben tener de 2 a 6 palabras clave, sin fechas ni operadores. Con más palabras Google News no encuentra resultados.
+- Cada búsqueda debe tener de 2 a 6 palabras clave, sin fechas ni operadores. Con más palabras Google News no encuentra resultados.
 
 Responde solo con un array JSON de 4 a 6 objetos:
-[{"topic": "tema corto en español", "query": "palabras clave", "edition": "CO" o "US", "covers": ["nombres exactos de las inversiones relacionadas"], "company": true o false}]
+[{"topic": "tema corto en español", "query": "palabras clave", "edition": "CO" o "US", "covers": ["nombres exactos de las inversiones relacionadas"]}]
 Usa "covers": [] para el contexto general.`;
 }
 
 // 🛡️ SENTINEL: The model's answer is untrusted. It only decides the search text and an edition from a
 // closed list, never a host or URL, and the weights come from the fact sheet.
-function parsePlan(answer: string, exposures: Exposure[]): NewsQuery[] {
+function parsePlan(answer: string, exposures: Exposure[], existing: NewsQuery[]): NewsQuery[] {
     const json = answer.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1] ?? answer;
     const items: unknown = JSON.parse(json);
     if (!Array.isArray(items)) return [];
 
-    const queries = new Map<string, NewsQuery>();
+    const queries: NewsQuery[] = [];
+    const repeated = new Set(existing.map(({ query }) => query.toLowerCase()));
     // Each holding counts only in the first query that covers it, so the weights do not repeat
     let uncovered = exposures;
     for (const item of items) {
         const parsed = parseQuery(item);
-        if (!parsed || queries.has(parsed.query.toLowerCase())) continue;
+        if (!parsed || repeated.has(parsed.query.toLowerCase())) continue;
+        repeated.add(parsed.query.toLowerCase());
         const { covers, ...query } = parsed;
         const isCovered = ({ name }: Exposure) => covers.has(name.toLowerCase());
         const weight = uncovered.filter(isCovered).reduce((sum, exposure) => sum + exposure.weight, 0);
         uncovered = uncovered.filter(exposure => !isCovered(exposure));
-        queries.set(query.query.toLowerCase(), { ...query, weight: round(weight) });
+        queries.push({ ...query, weight: round(weight) });
     }
-    return [...queries.values()].sort(byWeight).slice(0, MAX_PLANNED_QUERIES);
+    return queries.sort(byWeight);
 }
 
 function parseQuery(item: unknown): (Omit<NewsQuery, 'weight'> & { covers: Set<string> }) | null {
     if (typeof item !== 'object' || item === null) return null;
-    const { topic: rawTopic, query: rawQuery, edition, covers, company } = item as Record<string, unknown>;
+    const { topic: rawTopic, query: rawQuery, edition, covers } = item as Record<string, unknown>;
     const topic = parseText(rawTopic, 1, 80);
-    const text = parseText(rawQuery, 3, 150);
-    if (!topic || !text || (edition !== 'CO' && edition !== 'US')) return null;
+    const query = parseText(rawQuery, 3, 150);
+    if (!topic || !query || (edition !== 'CO' && edition !== 'US')) return null;
     if (!Array.isArray(covers) || !covers.every(name => typeof name === 'string')) return null;
 
-
-    const query = company === true ? buildCompanyQuery(text, edition) : text;
-    if (!query) return null;
     return { topic, query, edition, covers: new Set(covers.map(name => name.trim().toLowerCase())) };
-}
-
-/** Keeps only the name, in case the model already added terms or quotes. */
-function buildCompanyQuery(text: string, edition: NewsQuery['edition']): string | null {
-    const name = text.split('(')[0].replace(/"/g, '').trim();
-    return name && name.length <= MAX_COMPANY_NAME ? `${name} ${COMPANY_TERMS[edition]}` : null;
 }
 
 function parseText(value: unknown, min: number, max: number): string | null {

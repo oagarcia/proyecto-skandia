@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { Browser } from 'puppeteer-core';
-import { getBrowser } from '@/lib/browser';
+import { closeBrowser, getBrowser } from '@/lib/browser';
 import { GoogleGenerativeAI, Part } from '@google/generative-ai';
 import { getPortfolioPdf } from '@/lib/pdf-scraper';
 import { buildPdfDataUrl } from '@/lib/portfolio-pdf-link';
@@ -8,13 +8,18 @@ import { extractExposuresFromPdf } from '@/lib/pdf-parser';
 import { planNewsQueries } from '@/lib/news-planner';
 import { buildNewsContext } from '@/lib/news-context';
 import { stripTag } from '@/lib/prompt-safety';
+import { TimeoutError, withTimeout } from '@/lib/timeout';
 import { aiSettings } from '@/config/ai-settings';
 import { yahooFinanceResearchConfig } from '@/config/yahoo-finance-settings';
 import { fetchYahooFinanceDataForSymbols } from '@/lib/yahoo-finance';
 import { validatePortfolio, validateApiKey, validateModel } from '@/lib/validation';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
+export const maxDuration = 300;
+
 const PLANNER_TIMEOUT_MS = 10_000;
+// Leaves room for the PDF and the news, so the route answers before maxDuration
+const ANALYSIS_TIMEOUT_MS = 200_000;
 
 /** Returns '' on any failure: the analysis continues without news. */
 async function fetchGoogleNews(portfolioName: string, pdfBase64: string | null, genAI: GoogleGenerativeAI): Promise<string> {
@@ -211,7 +216,7 @@ Cómo leer las rentabilidades:
                 console.log(`Attempting to generate with model: ${modelName} `);
                 const model = genAI.getGenerativeModel({ model: modelName });
 
-                const result = await model.generateContent(parts);
+                const result = await withTimeout(model.generateContent(parts), ANALYSIS_TIMEOUT_MS);
                 const response = await result.response;
                 const text = response.text();
 
@@ -234,6 +239,12 @@ Cómo leer las rentabilidades:
             // Promise.any throws an AggregateError if all promises fail
             if (error instanceof AggregateError) {
                 console.error('All models failed. Errors:', error.errors);
+                if (error.errors.some(modelError => modelError instanceof TimeoutError)) {
+                    return NextResponse.json({
+                        success: false,
+                        error: 'El modelo tardó demasiado en responder. Intenta de nuevo o elige otro modelo.'
+                    }, { status: 504 });
+                }
             } else {
                 console.error('Model generation failed:', error);
             }
@@ -254,7 +265,7 @@ Cómo leer las rentabilidades:
     } finally {
         if (browser) {
             console.log('[Analyze API] Closing shared browser instance...');
-            await browser.close().catch(e => console.error('Error closing browser:', e));
+            await closeBrowser(browser);
         }
     }
 }

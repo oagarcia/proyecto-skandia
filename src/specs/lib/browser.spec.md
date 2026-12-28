@@ -2,7 +2,7 @@
 
 **Archivo:** `src/lib/browser.ts`
 **Creada:** 2026-04-14
-**Última revisión:** 2026-04-14
+**Última revisión:** 2026-12-27
 **Estado:** ACTIVE
 
 ## Propósito
@@ -43,6 +43,15 @@ Factory que devuelve una instancia configurada de Puppeteer Browser compatible c
 **Manejo de errores:**
 - Si el browser no puede lanzarse (Chrome no instalado, binario inaccesible), puppeteer lanza una excepción. Esta excepción NO es capturada — el caller (routes API) es responsable de manejarla.
 
+### `closeBrowser(browser: Browser): Promise<void>`
+
+**Descripción:** Cierra el navegador sin quedarse esperando si está colgado.
+
+**Postcondiciones:**
+- MUST cerrar el navegador con `browser.close()`
+- MUST terminar el proceso con `browser.process()?.kill('SIGKILL')` si `close()` falla o no termina en 5 segundos
+- MUST resolver siempre, sin lanzar excepción, aunque también falle `kill` o no haya proceso
+
 ---
 
 ## Test Coverage
@@ -51,8 +60,11 @@ Factory que devuelve una instancia configurada de Puppeteer Browser compatible c
 |-------|-----------------|-----------------|--------|
 | MUST usar Chrome local en development | *(integración — requiere Chrome instalado)* | — | N/A |
 | MUST usar @sparticuz/chromium en producción | *(integración — requiere entorno serverless)* | — | N/A |
+| closeBrowser MUST cerrar con `browser.close()` | `src/lib/browser.test.ts` | `"should close the browser without killing its process"` | COVERED |
+| closeBrowser MUST terminar el proceso si `close()` falla o no termina en 5 segundos | `src/lib/browser.test.ts` | `"should kill the process when close fails"`, `"should kill the process when close does not end in 5 seconds"` | COVERED |
+| closeBrowser MUST resolver siempre | `src/lib/browser.test.ts` | `"should resolve when %s"` | COVERED |
 
-> **Nota:** Este módulo no tiene tests unitarios porque su única función lanza un proceso de browser (efecto externo puro). Los contratos de configuración se verifican por inspección de código y deployment a Vercel.
+> **Nota:** `getBrowser` no tiene tests unitarios porque lanza un proceso de browser (efecto externo puro). Sus contratos de configuración se verifican por inspección de código y deployment a Vercel.
 
 ---
 
@@ -60,3 +72,11 @@ Factory que devuelve una instancia configurada de Puppeteer Browser compatible c
 
 <!-- GAP: `options: any` en el tipo interno. El tipo correcto sería PuppeteerLaunchOptions de puppeteer-core. -->
 <!-- GAP: No hay timeout explícito en el launch del browser. Si Chrome no responde, la promise puede colgar indefinidamente. -->
+
+---
+
+## Historial de cambios
+
+| Fecha | Cambio |
+|-------|--------|
+| 2026-12-27 | Se agrega `closeBrowser`: un navegador colgado no puede bloquear la respuesta |

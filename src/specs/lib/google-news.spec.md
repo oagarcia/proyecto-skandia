@@ -31,7 +31,8 @@ interface NewsItem { title: string; source: string; date: string; link: string }
 - MUST truncar el query a 200 caracteres si excede ese límite
 - MUST retornar `[]`, sin hacer peticiones, si el query está vacío o solo tiene espacios
 - MUST construir la URL con `URLSearchParams`; el parámetro `q` es el query (ya truncado) seguido de ` when:30d`
-- MUST hacer una sola petición, a la edición indicada: `CO` (`hl=es-419`, `gl=CO`, `ceid=CO:es-419`) o `US` (`hl=en-US`, `gl=US`, `ceid=US:en`). Con `hl=en` Google redirige, y las redirecciones se rechazan
+- MUST reintentar una sola vez, después de 1 segundo, si Google responde 429. Con cualquier otro fallo no reintenta
+- MUST consultar solo la edición indicada: `CO` (`hl=es-419`, `gl=CO`, `ceid=CO:es-419`) o `US` (`hl=en-US`, `gl=US`, `ceid=US:en`). Con `hl=en` Google redirige, y las redirecciones se rechazan
 
 *Resultado:*
 - MUST retornar las noticias en el orden del feed, máximo 20. `date` es la de `<pubDate>` en UTC
@@ -58,7 +59,8 @@ interface NewsItem { title: string; source: string; date: string; link: string }
 | MUST truncar el query a 200 caracteres (`[SENTINEL]` DoS) | `src/lib/google-news.test.ts` | `"should truncate queries over 200 characters"`, `"should truncate extremely long queries"`, `"should not truncate queries of exactly 200 characters"` | COVERED |
 | MUST retornar `[]`, sin peticiones, si el query está vacío o solo tiene espacios | `src/lib/google-news.test.ts` | `"should return an empty array for %s query without making requests"` | COVERED |
 | MUST construir la URL con `URLSearchParams` y `q` seguido de ` when:30d` (`[SENTINEL]` SSRF) | `src/lib/google-news.test.ts` | `"should search the last 30 days in the Google News RSS feed"`, `"should encode the query so it cannot alter the request URL (%s)"` | COVERED |
-| MUST hacer una sola petición, a la edición indicada | `src/lib/google-news.test.ts` | `"should make a single request to the %s edition when it %s"` | COVERED |
+| MUST consultar solo la edición indicada | `src/lib/google-news.test.ts` | `"should make a single request to the %s edition when it %s"` | COVERED |
+| MUST reintentar una sola vez, tras 1 segundo, solo ante 429 | `src/lib/google-news.test.ts` | `"should retry the same request 1 second after a 429"`, `"should return an empty array without a second retry when the retry gets %s"`, `"should return an empty array and log the detail, without retrying, when the request %s"` | COVERED |
 | MUST retornar las noticias en el orden del feed | `src/lib/google-news.test.ts` | `"should return the news in feed order"`, `"should return an empty array when the feed has no news"` | COVERED |
 | MUST retornar máximo 20 noticias, sin contar las omitidas | `src/lib/google-news.test.ts` | `"should return at most 20 news items"`, `"should not count omitted items toward the limit of 20"` | COVERED |
 | `date` es la de `<pubDate>` en UTC | `src/lib/google-news.test.ts` | `"should return the date of "%s" in UTC"` | COVERED |
@@ -67,9 +69,9 @@ interface NewsItem { title: string; source: string; date: string; link: string }
 | MUST omitir las noticias inválidas sin afectar a las demás (`[SENTINEL]` enlaces) | `src/lib/google-news.test.ts` | `"should omit a news item with %s"` | COVERED |
 | MUST quitar `[`, `]`, `*`, `<` y `>` de título y fuente (`[SENTINEL]` markdown y HTML) | `src/lib/google-news.test.ts` | `"should remove markdown and HTML characters from title and source"` | COVERED |
 | MUST codificar los paréntesis del enlace y decodificar `&amp;` (`[SENTINEL]` markdown) | `src/lib/google-news.test.ts` | `"should encode the parentheses and decode the ampersands of the link"` | COVERED |
-| MUST retornar `[]`, con el detalle solo en el log, si la petición falla o su status no es exitoso | `src/lib/google-news.test.ts` | `"should return an empty array and log the detail when the request %s"` | COVERED |
+| MUST retornar `[]`, con el detalle solo en el log, si la petición falla o su status no es exitoso | `src/lib/google-news.test.ts` | `"should return an empty array and log the detail, without retrying, when the request %s"` | COVERED |
 | `[SENTINEL]` `redirect: 'error'` | `src/lib/google-news.test.ts` | `"should reject redirects"` | COVERED |
-| `[SENTINEL]` Timeout de 10 segundos | `src/lib/google-news.test.ts` | `"should abort after 10 seconds when the request does not respond"`, `"should abort after 10 seconds when the response body never ends"` | COVERED |
+| `[SENTINEL]` Timeout de 10 segundos | `src/lib/google-news.test.ts` | `"should abort after 10 seconds when the request does not respond"`, `"should abort after 10 seconds when the response body never ends"`, `"should give the retry its own 10 second timeout"` | COVERED |
 
 ---
 
@@ -91,3 +93,4 @@ interface NewsItem { title: string; source: string; date: string; link: string }
 | 2026-12-27 | El módulo pasa a llamarse `google-news`, por su fuente |
 | 2026-12-27 | La edición de Estados Unidos usa `hl=en-US`: con `hl=en` Google respondía con una redirección y la búsqueda fallaba |
 | 2026-12-27 | Recibe la edición y retorna datos en lugar de markdown; un fallo retorna `[]`. La selección y el formato pasan a `news-context` |
+| 2026-12-27 | Un reintento ante 429: en producción se perdió la búsqueda principal de un portafolio |
