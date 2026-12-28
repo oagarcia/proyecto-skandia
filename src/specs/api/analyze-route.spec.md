@@ -76,12 +76,15 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 **Rentabilidades en el prompt:**
 - MUST etiquetar las rentabilidades de `portfolio.returns` con el periodo que miden: `Último día`, `Últimos 30 días`, `Últimos 180 días` y `Últimos 365 días`. `yearly` no es año corrido (YTD): el prompt no contiene `YTD`
 - MUST indicar que son variaciones reales, sin anualizar
+- MUST escribirlas con 2 decimales y coma decimal: `-2.65027%` → `-2,65%`, `8%` → `8,00%`. Lo que redondea a cero va sin signo (`0,00%`). Un texto que no sea un número seguido de `%` se envía sin cambios
+- MUST presentar `portfolio.value` como `Valor actual`, e indicar que Skandia lo publica a diario y es más reciente que el de la ficha. La prioridad de los datos del PDF no aplica a ese valor ni a las rentabilidades
 - MUST indicar, si hay PDF, que las rentabilidades de la ficha son `efectivas anuales` y llegan hasta su fecha de corte, y que la de un mes o un trimestre no se puede presentar como la variación de ese periodo. Por ejemplo, -10,47% efectivo anual en un mes es una caída real cercana a 0,9%
 - MUST pedir que no compare comisiones cuyo periodo no esté claro en la ficha
 
 **Instrucciones de noticias y veredicto en el prompt:**
 - MUST pedir, por cada noticia usada, la inversión afectada con su peso, el efecto (`Positivo` o `Negativo`) y su identificador `[N1]`, y descartar las neutras y las que no afecten a las inversiones del portafolio
 - MUST pedir que mencione los datos negativos que traiga una noticia, aunque su efecto general sea positivo, y que no escriba nada al respecto si no los trae
+- SHOULD pedir que el efecto de una noticia se juzgue para la inversión del portafolio y no para otra empresa que aparezca en ella (por ejemplo, el vendedor en una compra), y que se descarten las operaciones pequeñas frente al tamaño de la empresa
 - MUST explicar la marca `solo titular` y pedir que una noticia así solo influya en el veredicto si el titular mismo trae un hecho concreto (una cifra, una decisión o un evento). Muchos portafolios no tienen otra fuente, por eso no se excluyen todas
 - SHOULD pedir que la sección 4 resuma la composición sin copiar la ficha, que las causas sin fuente se omitan o se presenten como hipótesis, y un tono sin garantías ni promesas de tranquilidad
 - MUST pedir que no invente causas, cifras ni detalles que no estén en el texto de la noticia, porque algunas solo traen el titular
@@ -134,6 +137,9 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | MUST responder `504` si ningún modelo respondió y al menos uno superó el límite | `src/app/api/analyze/route.test.ts` | `"should respond 504 when the model does not answer in 200 seconds"`, `"should respond 504 when %s"`, `"should not respond 504 when the models fail without exceeding the limit"` | COVERED |
 | MUST cerrar el browser compartido con `closeBrowser` | `src/app/api/analyze/route.test.ts` | `"should close the shared browser with closeBrowser when the model %s"` | COVERED |
 | MUST etiquetar cada rentabilidad con su periodo, sin `YTD` | `src/app/api/analyze/route.test.ts` | `"should label "%s" next to its return %s"`, `"should not mention YTD %s a PDF"` | COVERED |
+| MUST escribir las rentabilidades con 2 decimales y coma decimal, y sin cambios si no son un porcentaje | `src/app/api/analyze/route.test.ts` | `"should write the returns with 2 decimals and a decimal comma"`, `"should send a return that is not a percentage without changes"`, `"should label "%s" next to its return %s"` | COVERED |
+| MUST presentar `portfolio.value` como `Valor actual` | `src/app/api/analyze/route.test.ts` | `"should present the portfolio value as "Valor actual" when it is %s"` | COVERED |
+| MUST indicar que el valor actual se publica a diario y es más reciente que el de la ficha, y que la prioridad del PDF no aplica a ese valor ni a las rentabilidades | — | Regla del prompt, sin test | MISSING |
 | MUST indicar, si hay PDF, que las rentabilidades de la ficha son `efectivas anuales` | `src/app/api/analyze/route.test.ts` | `"should say that the returns of the PDF are "efectivas anuales""` | COVERED |
 | MUST indicar que las rentabilidades de la app son variaciones reales, y la fecha de corte y el uso de las de la ficha | — | Regla del prompt, sin test | MISSING |
 | MUST pedir que no compare comisiones con periodo dudoso | — | Regla del prompt, sin test | MISSING |
@@ -144,6 +150,7 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | MUST pedir que una noticia `solo titular` influya solo si el titular trae un hecho concreto | — | Regla del prompt, sin test | MISSING |
 | SHOULD pedir composición resumida, causas sin fuente omitidas o como hipótesis, y un tono sin garantías | — | Regla del prompt, sin test | MISSING |
 | MUST pedir que mencione los datos negativos de una noticia, y nada si no los trae | — | Regla del prompt, sin test | MISSING |
+| SHOULD pedir que el efecto se juzgue para la inversión del portafolio, y descartar las operaciones pequeñas | — | Regla del prompt, sin test | MISSING |
 | MUST pedir que no invente causas, cifras ni detalles | — | Regla del prompt, sin test | MISSING |
 | Demás reglas MUST de la ruta | — | — | MISSING |
 
@@ -184,3 +191,4 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | 2026-12-27 | Límite de 200 segundos para Gemini, con respuesta 504, y cierre del navegador acotado |
 | 2026-12-27 | El código calcula las rentabilidades de la ficha y pone los enlaces; el prompt descarta las noticias neutras. Un modelo confundió 1 año con 5 y afirmó que el fondo superó a su benchmark |
 | 2026-12-27 | El código muestra el riesgo frente al benchmark en la sección 3; reglas para las noticias con solo titular y menos relleno |
+| 2026-12-27 | Rentabilidades recientes con 2 decimales, valor actual del fondo por encima del de la ficha, y efecto de las noticias según la inversión del portafolio |
