@@ -30,6 +30,33 @@ const GENERAL_CONTEXT: NewsQuery = {
     weight: 0,
 };
 
+const DOLLAR: NewsQuery = {
+    topic: 'Dólar en Colombia',
+    query: 'dólar peso colombiano Banco de la República',
+    edition: 'CO',
+    weight: 0,
+};
+
+const MIN_MARKET_WEIGHT = 50;
+
+// What moves each index. `market` is the topic that the table gives to the funds that follow it.
+const INDEXES = [
+    {
+        name: 'MSCI Emerging Markets',
+        market: 'Mercados emergentes',
+        topics: [
+            { topic: 'Chips de Taiwán y Corea', query: 'TSMC Samsung SK Hynix chips' },
+            { topic: 'China', query: 'China stocks economy stimulus' },
+            { topic: 'India', query: 'India stocks Nifty' },
+        ],
+    },
+    {
+        name: 'MSCI ACWI',
+        market: 'Acciones globales',
+        topics: [{ topic: 'Tecnología e IA', query: 'technology stocks AI chips' }],
+    },
+];
+
 const round = (weight: number) => Math.round(weight * 100) / 100;
 const byWeight = (a: NewsQuery, b: NewsQuery) => b.weight - a.weight;
 const getRelevant = (exposures: Exposure[]) => exposures.filter(({ type }) => !IRRELEVANT_TYPES.includes(type));
@@ -42,16 +69,40 @@ export async function planNewsQueries(input: PlanInput, generate: Generate): Pro
     const relevant = getRelevant(input.exposures);
     const stocks = relevant.filter(isDirectStock).sort((a, b) => b.weight - a.weight).slice(0, MAX_STOCK_QUERIES);
     const stockQueries = stocks.map(stock => ({ ...planExposure(stock), weight: stock.weight }));
+    const { indexName, covered, market, context } = planBenchmark(input.benchmark, relevant);
+    const benchmarkQueries = [...market, ...context];
+    const codeQueries = [...stockQueries, ...benchmarkQueries].slice(0, MAX_PLANNED_QUERIES);
     try {
-        const answer = await generate(buildPrompt(input, relevant, stocks));
-        const others = relevant.filter(exposure => !stocks.includes(exposure));
-        const queries = parsePlan(answer, others, stockQueries);
-        if (queries.length > 0) return [...stockQueries, ...queries.slice(0, MAX_PLANNED_QUERIES - stocks.length)].sort(byWeight);
+        const answer = await generate(buildPrompt(input, relevant, stocks, benchmarkQueries));
+        const others = relevant.filter(exposure => !stocks.includes(exposure) && !covered.includes(exposure));
+        const searchedNames = [...stocks.map(({ name }) => name), ...(indexName ? [indexName] : [])];
+        const queries = parsePlan(answer, others, codeQueries, searchedNames);
+        if (queries.length > 0) return [...codeQueries, ...queries.slice(0, MAX_PLANNED_QUERIES - codeQueries.length)].sort(byWeight);
         console.warn('[News Planner] The model returned no valid queries, using the table.');
     } catch (error) {
         console.error('[News Planner] Error planning queries, using the table:', error);
     }
     return planFromTable(input);
+}
+
+/** `covered` are the holdings that the `market` query counts. Without a known index only the dollar applies. */
+interface BenchmarkPlan { indexName: string | null; covered: Exposure[]; market: NewsQuery[]; context: NewsQuery[] }
+
+/**
+ * Searches for what moves the benchmark. The code creates them because the model searches the name of the index,
+ * which returns ETF pages. Mixed funds mention an index with a small weight, so its market must be most of the portfolio.
+ */
+function planBenchmark(benchmark: string | null, relevant: Exposure[]): BenchmarkPlan {
+    const text = benchmark?.toLowerCase() ?? '';
+    const dollar = /pesos colombianos|exposición cambiaria/.test(text) ? [{ ...DOLLAR }] : [];
+    for (const { name, market, topics } of INDEXES) {
+        const covered = relevant.filter(exposure => planExposure(exposure).topic === market);
+        const weight = round(covered.reduce((sum, exposure) => sum + exposure.weight, 0));
+        if (!text.includes(name.toLowerCase()) || weight < MIN_MARKET_WEIGHT) continue;
+        const themes = topics.map((topic): NewsQuery => ({ ...topic, edition: 'US', weight: 0 }));
+        return { indexName: name, covered, market: [{ ...planExposure(covered[0]), weight }], context: [...themes, ...dollar] };
+    }
+    return { indexName: null, covered: [], market: [], context: dollar };
 }
 
 /** A company, not a fund. A fund's own name rarely has useful news. */
@@ -61,15 +112,18 @@ function isDirectStock(exposure: Exposure): boolean {
         && planExposure(exposure).topic === name;
 }
 
-function buildPrompt({ portfolioName, benchmark }: PlanInput, exposures: Exposure[], stocks: Exposure[]): string {
+function buildPrompt({ portfolioName, benchmark }: PlanInput, exposures: Exposure[], stocks: Exposure[], benchmarkQueries: NewsQuery[]): string {
     const rows = exposures.map(({ name, type, sector, weight }) => `- ${name} | ${type} | ${sector} | ${weight}%`);
     const searched = stocks.length > 0 ? ['Inversiones que ya tienen búsqueda:', ...stocks.map(({ name }) => `- ${name}`)] : [];
+    const searchedTopics = benchmarkQueries.length > 0 ? ['Temas que ya tienen búsqueda:', ...benchmarkQueries.map(({ topic }) => `- ${topic}`)] : [];
     const benchmarkData = benchmark ? [`Índice de referencia: ${benchmark}`] : [];
     const benchmarkRules = benchmark ? `
 - Usa el índice de referencia para saber qué mercado sigue el portafolio. Si es un mercado amplio, busca primero ese mercado y después los países, sectores o empresas que más pesan en él. Si está en pesos o menciona exposición cambiaria, busca también la moneda.
+- No uses el nombre del índice en las búsquedas: devuelve informes de otros fondos y listas de ETF. Describe el mercado con palabras comunes.
+- Si el índice es de acciones internacionales, incluye al menos una búsqueda sobre la Reserva Federal y otra sobre el sector o las empresas que más pesan en él.
 - El índice de referencia no reemplaza las búsquedas de las inversiones: ellas mandan si apuntan a otro mercado.` : '';
     // 🛡️ SENTINEL: The fact sheet is external content. It is isolated in a tag that the data cannot close.
-    const data = stripTag([`Portafolio: ${portfolioName}`, ...benchmarkData, 'Inversiones (nombre | tipo | sector | peso):', ...rows, ...searched].join('\n'), DATA_TAG);
+    const data = stripTag([`Portafolio: ${portfolioName}`, ...benchmarkData, 'Inversiones (nombre | tipo | sector | peso):', ...rows, ...searched, ...searchedTopics].join('\n'), DATA_TAG);
 
     return `Eres un analista financiero. Planea búsquedas en Google News que ayuden a decidir si comprar, mantener o vender este portafolio de Skandia Colombia.
 
@@ -80,7 +134,7 @@ ${data}
 
 Reglas:
 - Busca lo que mueve el valor del portafolio, no el nombre literal de sus inversiones. Para un fondo o ETF, busca el mercado, sector o activo en el que invierte. Para un emisor de deuda, busca noticias sobre su situación financiera.
-- No repitas las inversiones que ya tienen búsqueda ni busques otras empresas en su lugar. Busca las demás inversiones, y el sector o mercado de las que ya tienen.
+- No repitas las inversiones ni los temas que ya tienen búsqueda, aunque otra regla los pida, ni busques otras empresas en su lugar. Busca las demás inversiones, y el sector o mercado de las que ya tienen.
 - Da prioridad a las inversiones de mayor peso y agrupa las que dependen de lo mismo.${benchmarkRules}
 - Ordena las búsquedas de la más directa a la más general: primero las inversiones, después su sector o mercado y al final el contexto.
 - Incluye cada inversión en "covers" de una sola búsqueda, la más directa.
@@ -95,18 +149,21 @@ Usa "covers": [] para el contexto general.`;
 
 // 🛡️ SENTINEL: The model's answer is untrusted. It only decides the search text and an edition from a
 // closed list, never a host or URL, and the weights come from the fact sheet.
-function parsePlan(answer: string, exposures: Exposure[], existing: NewsQuery[]): NewsQuery[] {
+function parsePlan(answer: string, exposures: Exposure[], existing: NewsQuery[], searchedNames: string[]): NewsQuery[] {
     const json = answer.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1] ?? answer;
     const items: unknown = JSON.parse(json);
     if (!Array.isArray(items)) return [];
 
     const queries: NewsQuery[] = [];
     const repeated = new Set(existing.map(({ query }) => query.toLowerCase()));
+    const names = searchedNames.map(toWords);
     // Each holding counts only in the first query that covers it, so the weights do not repeat
     let uncovered = exposures;
     for (const item of items) {
         const parsed = parseQuery(item);
         if (!parsed || repeated.has(parsed.query.toLowerCase())) continue;
+        // The model repeats them even if the prompt asks not to
+        if (names.some(name => toWords(parsed.query).includes(name))) continue;
         repeated.add(parsed.query.toLowerCase());
         const { covers, ...query } = parsed;
         const isCovered = ({ name }: Exposure) => covers.has(name.toLowerCase());
@@ -115,6 +172,12 @@ function parsePlan(answer: string, exposures: Exposure[], existing: NewsQuery[])
         queries.push({ ...query, weight: round(weight) });
     }
     return queries.sort(byWeight);
+}
+
+/** Between spaces, so `includes` only matches whole words. */
+function toWords(text: string): string {
+    const words = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    return ` ${words} `;
 }
 
 function parseQuery(item: unknown): (Omit<NewsQuery, 'weight'> & { covers: Set<string> }) | null {
@@ -135,14 +198,15 @@ function parseText(value: unknown, min: number, max: number): string | null {
 }
 
 /** Deterministic plan by type of investment. */
-export function planFromTable({ exposures }: PlanInput): NewsQuery[] {
+export function planFromTable({ exposures, benchmark }: PlanInput): NewsQuery[] {
+    const relevant = getRelevant(exposures);
     const queries = new Map<string, NewsQuery>();
-    for (const exposure of getRelevant(exposures)) {
+    for (const exposure of relevant) {
         const planned = planExposure(exposure);
         const existing = queries.get(planned.query);
         queries.set(planned.query, { ...planned, weight: round((existing?.weight ?? 0) + exposure.weight) });
     }
-    return [...[...queries.values()].sort(byWeight).slice(0, MAX_TABLE_QUERIES), { ...GENERAL_CONTEXT }];
+    return [...[...queries.values()].sort(byWeight).slice(0, MAX_TABLE_QUERIES), ...planBenchmark(benchmark, relevant).context, { ...GENERAL_CONTEXT }];
 }
 
 // The first rule that applies wins. Same order as the table in the spec.
@@ -159,10 +223,10 @@ function planExposure({ name, type, sector }: Exposure): Omit<NewsQuery, 'weight
     if (type === 'Commodity') return theme('Materias primas', 'commodities outlook gold oil prices', 'US');
     if (isGlobalFund && type === 'Rf. Internacional') return theme('Renta fija global', 'global bonds outlook interest rates', 'US');
     if (isGlobalFund && /tech|tecnology|semiconductor/i.test(name)) return theme('Tecnología', 'technology stocks outlook AI semiconductors', 'US');
-    if (isGlobalFund && /emerging|brazil|\bem\b/i.test(name)) return theme('Mercados emergentes', 'emerging markets stocks outlook', 'US');
+    if (isGlobalFund && /emerging|brazil|\bem\b/i.test(name)) return theme('Mercados emergentes', 'emerging markets stocks', 'US');
     if (isGlobalFund && /europe|euro|\bemu\b/i.test(name)) return theme('Acciones europeas', 'European stocks outlook ECB', 'US');
     if (isGlobalFund && /\bus\b|s&p|sp 500/i.test(name)) return theme('Acciones de EE. UU.', 'US stocks S&P 500 outlook', 'US');
-    if (isGlobalFund) return theme('Acciones globales', 'global stocks outlook MSCI ACWI', 'US');
+    if (isGlobalFund) return theme('Acciones globales', 'global stocks Wall Street Fed', 'US');
 
     const isColombian = type === 'Acciones Colombia' || sector === 'Cuasisoberano' || sector.endsWith('Local');
     const quotedName = `"${name.replace(/"/g, '')}"`;

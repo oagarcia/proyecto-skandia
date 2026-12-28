@@ -141,8 +141,8 @@ describe('buildNewsContext - selection', () => {
         expect(titles(await buildNewsContext([topic('Uno')]))).toEqual(['TITULAR']);
     });
 
-    // G1 solo tiene una noticia: el límite de 6 corta G4 a la mitad y deja fuera G5
-    const GENERAL_TITLES = ['G1 1', 'G2 1', 'G2 2', 'G3 1', 'G3 2', 'G4 1'];
+    // G1 solo tiene una noticia: su otro cupo pasa a G2 y los demás temas conservan el suyo
+    const GENERAL_TITLES = ['G1 1', 'G2 1', 'G2 2', 'G3 1', 'G4 1', 'G5 1'];
     it.each([
         ['before', ['G1', 'G2', 'G3', 'G4', 'G5', 'Bolsa'], [...GENERAL_TITLES, 'Bolsa 1', 'Bolsa 2']],
         ['after', ['Bolsa', 'G1', 'G2', 'G3', 'G4', 'G5'], ['Bolsa 1', 'Bolsa 2', ...GENERAL_TITLES]],
@@ -151,7 +151,19 @@ describe('buildNewsContext - selection', () => {
         mockSearch(Object.fromEntries(names.map(name => [name, many(name, name === 'G1' ? 1 : 5)])));
         const result = await buildNewsContext(names.map(name => topic(name, weights[name])));
         expect(titles(result)).toEqual(expected);
-        expect(headings(result)).toHaveLength(5);
+        expect(headings(result)).toHaveLength(6);
+    });
+
+    it.each([
+        [[2]], [[2, 2]], [[2, 2, 2]], [[2, 2, 1, 1]], [[2, 1, 1, 1, 1]], [[1, 1, 1, 1, 1, 1]], [[1, 1, 1, 1, 1, 1, 0, 0]],
+    ])('should share the 6 general context news among the topics: %j', async counts => {
+        const names = counts.map((_, index) => `G${index + 1}`);
+        mockSearch(Object.fromEntries(['Bolsa', ...names].map(name => [name, many(name, 5)])));
+        // Los pesos 0 y negativos son contexto general por igual
+        const result = await buildNewsContext([topic('Bolsa', 95), ...names.map((name, index) => topic(name, index % 2 ? -1.2 : 0))]);
+        expect(titles(result)).toEqual([
+            ...many('Bolsa', 5), ...names.flatMap((name, index) => many(name, counts[index])),
+        ].map(({ title }) => title));
     });
 
     it('should not limit general context news when no topic has weight', async () => {

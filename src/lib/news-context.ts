@@ -15,15 +15,19 @@ export async function buildNewsContext(queries: NewsQuery[]): Promise<string> {
     const sections: string[] = [];
     // Without known holdings (no fact sheet) everything is general context, so it is not limited
     let generalSlots = queries.some(({ weight }) => weight > 0) ? MAX_GENERAL_NEWS : MAX_NEWS;
+    let generalLeft = queries.filter(({ weight }) => weight <= 0).length;
 
     results.forEach((result, index) => {
+        if (queries[index].weight <= 0) generalLeft--;
         if (result.status === 'rejected') {
             console.error(`[News Context] Search failed for "${queries[index].topic}":`, result.reason);
             return;
         }
         const { topic, weight } = queries[index];
         const isGeneral = weight <= 0;
-        const limit = Math.min(getTopicLimit(weight), MAX_NEWS - chosenTitles.size, isGeneral ? generalSlots : MAX_NEWS);
+        // Each general topic leaves a slot for each of the next ones
+        const generalLimit = Math.min(generalSlots, Math.max(1, generalSlots - generalLeft));
+        const limit = Math.min(getTopicLimit(weight), MAX_NEWS - chosenTitles.size, isGeneral ? generalLimit : MAX_NEWS);
         const news = chooseNews(recentFirst(result.value), limit, chosenTitles);
         if (isGeneral) generalSlots -= news.length;
         if (news.length === 0) return;
