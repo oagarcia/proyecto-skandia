@@ -208,6 +208,12 @@ async function fetchYahooDataWithBrowser(browser: Browser, symbol: string): Prom
     }
 }
 
+// 🛡️ SENTINEL: The page is external. Only a parsed date reaches the prompt, never its raw text (prompt injection).
+function formatDate(datetime: unknown): string {
+    const date = new Date(typeof datetime === 'string' ? datetime : NaN);
+    return Number.isNaN(date.getTime()) ? 'no disponible' : date.toISOString().slice(0, 10);
+}
+
 async function scrapeArticleContent(browser: Browser, url: string): Promise<string> {
     const page = await browser.newPage();
     await page.setRequestInterception(true);
@@ -222,6 +228,12 @@ async function scrapeArticleContent(browser: Browser, url: string): Promise<stri
     try {
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20000 });
         // console.log('go to article url -----------> ', url);
+
+        const datetime = await page.evaluate(`(() => {
+            const el = document.querySelector('article time[datetime]');
+            return el ? el.getAttribute('datetime') : null;
+        })()`);
+        const dateLine = `Fecha: ${formatDate(datetime)}\n`;
 
         const summary = await page.evaluate(`(() => {
             const body = document.querySelector('.caas-body');
@@ -250,9 +262,9 @@ async function scrapeArticleContent(browser: Browser, url: string): Promise<stri
 
         await page.close();
         if (summary && (summary as string).length > 0) {
-            return `Resumen:\n> ${(summary as string).replace(/\n/g, '\n> ')}\n\n[Fuente Noticia](${url})\n`;
+            return `${dateLine}Resumen:\n> ${(summary as string).replace(/\n/g, '\n> ')}\n\n[Fuente Noticia](${url})\n`;
         }
-        return `(Sin contenido extraíble)\n\n[Fuente Noticia](${url})\n`;
+        return `${dateLine}(Sin contenido extraíble)\n\n[Fuente Noticia](${url})\n`;
 
     } catch {
         if (page && !page.isClosed()) await page.close().catch(() => {});

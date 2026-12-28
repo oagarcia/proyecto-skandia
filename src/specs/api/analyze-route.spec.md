@@ -60,10 +60,17 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 - MUST continuar el análisis si ninguna fuente tiene noticias o la búsqueda falla
 - `[SENTINEL]` Todo el texto de noticias va dentro de `<noticias_externas>`, sin apariciones de esa etiqueta en los datos
 
+**Rentabilidades en el prompt:**
+- MUST etiquetar las rentabilidades de `portfolio.returns` con el periodo que miden: `Último día`, `Últimos 30 días`, `Últimos 180 días` y `Últimos 365 días`. `yearly` no es año corrido (YTD): el prompt no contiene `YTD`
+- MUST indicar que son variaciones reales, sin anualizar
+- MUST indicar, si hay PDF, que las rentabilidades de la ficha son `efectivas anuales` y llegan hasta su fecha de corte, y que la de un mes o un trimestre no se puede presentar como la variación de ese periodo. Por ejemplo, -10,47% efectivo anual en un mes es una caída real cercana a 0,9%
+- MUST pedir que no compare comisiones cuyo periodo no esté claro en la ficha
+
 **Instrucciones de noticias y veredicto en el prompt:**
 - MUST pedir, por cada noticia usada, la inversión afectada con su peso, el efecto (`Positivo`, `Negativo` o `Neutro`) y el enlace `[Fuente Noticia](url)`, y descartar las que no afecten a las inversiones del portafolio
 - MUST pedir que no invente causas, cifras ni detalles que no estén en el texto de la noticia, porque algunas solo traen el titular
-- MUST pedir un veredicto `Comprar`, `Mantener` o `Vender` que indique qué noticias influyeron y qué opción apoya cada una
+- MUST pedir un veredicto `Comprar`, `Mantener` o `Vender`, con máximo 4 noticias que influyeron, solo de efecto `Positivo` o `Negativo`, y una sola opción apoyada por cada una
+- MUST pedir la conclusión de las noticias en conjunto con una de estas frases literales: `Las noticias refuerzan lo que muestran los datos.`, `Las noticias debilitan lo que muestran los datos.` o `Las noticias no cambian lo que muestran los datos.`
 - MUST dar la frase literal que se usa si no hay noticias relevantes (`No se encontraron noticias recientes que afecten a este portafolio.`) y si ninguna influyó (`Ninguna noticia influyó en este veredicto.`)
 - MUST poner estas instrucciones fuera de `<noticias_externas>`
 
@@ -82,7 +89,7 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 
 El prompt incluye:
 - Nombre, tipo, perfil de riesgo del portafolio
-- Rentabilidades: diaria, mensual, 6 meses, anual
+- Rentabilidades: último día y últimos 30, 180 y 365 días
 - Noticias del mercado (de Google News y Yahoo Finance)
 - Ficha técnica en PDF (si disponible)
 
@@ -101,8 +108,13 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | MUST continuar el análisis sin noticias o si la búsqueda falla | `src/app/api/analyze/route.test.ts` | `"should complete the analysis when %s"` | COVERED |
 | `[SENTINEL]` Noticias dentro de `<noticias_externas>`, sin esa etiqueta en los datos | `src/app/api/analyze/route.test.ts` | `"should put the news of both sources inside noticias_externas"`, `"should remove the noticias_externas tag from the news (%s)"` | COVERED |
 | MUST pedir efecto y enlace de cada noticia, y el veredicto, fuera de `<noticias_externas>` (solo los literales de la spec) | `src/app/api/analyze/route.test.ts` | `"should include "%s" outside noticias_externas"` | COVERED |
+| MUST etiquetar cada rentabilidad con su periodo, sin `YTD` | `src/app/api/analyze/route.test.ts` | `"should label "%s" next to its return %s"`, `"should not mention YTD %s a PDF"` | COVERED |
+| MUST indicar, si hay PDF, que las rentabilidades de la ficha son `efectivas anuales` | `src/app/api/analyze/route.test.ts` | `"should say that the returns of the PDF are "efectivas anuales""` | COVERED |
+| MUST indicar que las rentabilidades de la app son variaciones reales, y la fecha de corte y el uso de las de la ficha | — | Regla del prompt, sin test | MISSING |
+| MUST pedir que no compare comisiones con periodo dudoso | — | Regla del prompt, sin test | MISSING |
+| MUST pedir la conclusión de las noticias con una de las tres frases literales | `src/app/api/analyze/route.test.ts` | `"should include "%s" outside noticias_externas"` | COVERED |
 | MUST dar las frases literales sin noticias relevantes y sin influencia | `src/app/api/analyze/route.test.ts` | `"should include "%s" outside noticias_externas"`, `"should include the literal sentences when there is no news"` | COVERED |
-| MUST pedir la inversión afectada con su peso, descartar las noticias ajenas y decir qué opción apoya cada una | — | Regla del prompt, sin test | MISSING |
+| MUST pedir la inversión afectada con su peso, descartar las noticias ajenas, citar máximo 4 en el veredicto, solo `Positivo` o `Negativo`, y una sola opción por noticia | — | Regla del prompt, sin test | MISSING |
 | MUST pedir que no invente causas, cifras ni detalles | — | Regla del prompt, sin test | MISSING |
 | Demás reglas MUST de la ruta | — | — | MISSING |
 
@@ -141,3 +153,4 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | 2026-12-27 | Google News ya no recibe el browser compartido |
 | 2026-12-27 | Las noticias se buscan según la exposición del portafolio, y Google News complementa a Yahoo Finance en lugar de sustituirlo |
 | 2026-12-27 | El veredicto debe basarse en las noticias que afectan a las inversiones del portafolio. Se quita del prompt documentado el score de `analyzePortfolio`, que la ruta no usa |
+| 2026-12-27 | Las rentabilidades llevan su periodo real (antes `yearly` decía YTD) y se distinguen de las anualizadas de la ficha. El veredicto cita máximo 4 noticias y concluye qué cambian en conjunto |

@@ -7,7 +7,7 @@ Aplicación web de inteligencia financiera y monitoreo en tiempo real para los p
 ## 🚀 Características Principales
 
 - **Monitoreo & Scraping en Tiempo Real**:
-  - Extracción automatizada de rentabilidades (diaria, mensual, 6 meses, anual YTD) directamente de la API de rentabilidades de Skandia Colombia.
+  - Extracción automatizada de rentabilidades (último día, 30, 180 y 365 días) directamente de la API de rentabilidades de Skandia Colombia.
   - Descarga de Fichas Técnicas oficiales (PDF) por portafolio y extracción automática de las principales composiciones/activos (*holdings*).
   - Contextualización de noticias de mercado en tiempo real a través de **Yahoo Finance** y fallback dinámico a **Google News**.
 
@@ -21,7 +21,7 @@ Aplicación web de inteligencia financiera y monitoreo en tiempo real para los p
   - Selección de rangos predefinidos (1 Día, 1 Mes, 180 Días, 1 Año) y consulta personalizada por fechas.
 
 - **Ranking & Exploración Avanzada**:
-  - Clasificación multicriterio (Puntaje Combinado ponderado, YTD, 6M, 1M, 1D).
+  - Clasificación multicriterio (Puntaje Combinado ponderado, último año, 6M, 1M, 1D).
   - Filtros dinámicos por categorías (*Portafolios Abiertos, Portafolios a la Medida, Portafolios Especiales*) y perfil de riesgo (*Conservador, Moderado, Agresivo*).
 
 - **Menú Principal**:

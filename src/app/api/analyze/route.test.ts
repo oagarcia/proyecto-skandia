@@ -1,5 +1,5 @@
 // @spec src/specs/api/analyze-route.spec.md
-// Cubre la "Lógica de noticias" y las "Instrucciones de noticias y veredicto". Todas las dependencias externas están simuladas.
+// Cubre la "Lógica de noticias", las "Rentabilidades en el prompt" y las "Instrucciones de noticias y veredicto". Todas las dependencias externas están simuladas.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 interface GeminiCall { apiKey: string; params: { model: string }; options?: { timeout?: number }; contents: unknown }
@@ -67,7 +67,7 @@ async function analyzeAndGetPrompt(name = WITH_SYMBOLS): Promise<string> {
                 type: 'FPV',
                 risk: 'Alto',
                 value: '1000',
-                returns: { daily: '0.1%', monthly: '1%', sixMonths: '5%', yearly: '10%' },
+                returns: { daily: '0.11%', monthly: '-2.22%', sixMonths: '3.33%', yearly: '44.44%' },
             },
             apiKey: API_KEY,
             model: 'gemini-2.5-flash-lite',
@@ -77,6 +77,18 @@ async function analyzeAndGetPrompt(name = WITH_SYMBOLS): Promise<string> {
     expect(await response.json()).toMatchObject({ success: true, analysis: expect.stringContaining('# Análisis') });
     expect(geminiCalls).toHaveLength(1);
     return collectText(geminiCalls[0].contents);
+}
+
+/** Quita del prompt el bloque que contiene cada noticia, sin confundirlo con otras menciones de la etiqueta. */
+function removeNewsBlocks(prompt: string): string {
+    return ['Titular de Google News', 'Titular de Yahoo'].reduce((text, title) => {
+        const at = text.indexOf(title);
+        if (at === -1) return text;
+        const start = text.lastIndexOf('<noticias_externas>', at);
+        const end = text.indexOf('</noticias_externas>', at);
+        expect(Math.min(start, end)).toBeGreaterThan(-1);
+        return text.slice(0, start) + text.slice(end);
+    }, prompt);
 }
 
 beforeEach(() => {
@@ -177,24 +189,36 @@ describe('POST /api/analyze - news sources', () => {
     });
 });
 
+describe('POST /api/analyze - returns', () => {
+    it.each([
+        ['Último día', '0.11%'],
+        ['Últimos 30 días', '-2.22%'],
+        ['Últimos 180 días', '3.33%'],
+        ['Últimos 365 días', '44.44%'],
+    ])('should label "%s" next to its return %s', async (label, value) => {
+        // En la misma línea y sin otro porcentaje en medio
+        expect(await analyzeAndGetPrompt()).toMatch(new RegExp(`${label}[^\\n%]*?(?<![\\d.-])${value.replace('.', '\\.')}`));
+    });
+
+    it.each([['with', PDF.toString('base64')], ['without', null]])('should not mention YTD %s a PDF', async (_case, pdfBase64) => {
+        vi.mocked(getPortfolioPdf).mockResolvedValue({ pdfBase64, pdfUrl: null });
+        expect(await analyzeAndGetPrompt()).not.toMatch(/YTD/i);
+    });
+
+    it('should say that the returns of the PDF are "efectivas anuales"', async () => {
+        expect(removeNewsBlocks(await analyzeAndGetPrompt())).toContain('efectivas anuales');
+    });
+});
+
 describe('POST /api/analyze - news and verdict instructions', () => {
     const NO_NEWS = 'No se encontraron noticias recientes que afecten a este portafolio.';
     const NO_INFLUENCE = 'Ninguna noticia influyó en este veredicto.';
 
-    /** Quita del prompt el bloque que contiene cada noticia, sin confundirlo con otras menciones de la etiqueta. */
-    function removeNewsBlocks(prompt: string): string {
-        return ['Titular de Google News', 'Titular de Yahoo'].reduce((text, title) => {
-            const at = text.indexOf(title);
-            if (at === -1) return text;
-            const start = text.lastIndexOf('<noticias_externas>', at);
-            const end = text.indexOf('</noticias_externas>', at);
-            expect(Math.min(start, end)).toBeGreaterThan(-1);
-            return text.slice(0, start) + text.slice(end);
-        }, prompt);
-    }
-
     it.each([
         'Positivo', 'Negativo', 'Neutro', '[Fuente Noticia](url)', 'Comprar', 'Mantener', 'Vender', NO_NEWS, NO_INFLUENCE,
+        'Las noticias refuerzan lo que muestran los datos.',
+        'Las noticias debilitan lo que muestran los datos.',
+        'Las noticias no cambian lo que muestran los datos.',
     ])('should include "%s" outside noticias_externas', async literal => {
         const outside = removeNewsBlocks(await analyzeAndGetPrompt());
         expect(outside).not.toContain('Titular de');
