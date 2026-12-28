@@ -2,7 +2,7 @@ import { searchGoogleNews, type NewsItem } from './google-news';
 import type { NewsQuery } from './news-planner';
 
 const MAX_NEWS = 14;
-const MAX_GENERAL_NEWS = 3;
+const MAX_GENERAL_NEWS = 6;
 const RECENT_DAYS = 14;
 
 // Quote and chart pages that Google News lists as if they were articles

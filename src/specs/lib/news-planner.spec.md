@@ -2,7 +2,7 @@
 
 **Archivo:** `src/lib/news-planner.ts`
 **Creada:** 2026-12-27
-**Última revisión:** 2026-12-27
+**Última revisión:** 2026-12-28
 **Estado:** ACTIVE
 
 ## Propósito
@@ -19,7 +19,7 @@ Decide qué noticias buscar según la exposición del portafolio (qué lo mueve)
 ## API Pública
 
 ```typescript
-interface PlanInput { portfolioName: string; exposures: Exposure[] }
+interface PlanInput { portfolioName: string; exposures: Exposure[]; benchmark: string | null } // benchmark: índice de referencia de la ficha
 interface NewsQuery { topic: string; query: string; edition: 'CO' | 'US'; weight: number } // weight 0: contexto general
 type Generate = (prompt: string) => Promise<string>
 ```
@@ -34,6 +34,9 @@ type Generate = (prompt: string) => Promise<string>
 - MUST crear en el código, sin intervención del modelo, las búsquedas de las 3 acciones directas de mayor peso: inversiones de tipo `Acciones Colombia` o `Rv. Internacional` cuyo sector no empieza por `Fondo`, con peso mayor que 0 y a las que la tabla aplique la regla 14 o 15. Usan el nombre de la ficha y son las mismas que da `planFromTable` para esa inversión (reglas 14 y 15). El modelo puede confundir una empresa con otra
 - MUST decirle al modelo en el prompt qué inversiones ya tienen búsqueda, y pedirle que no las repita y proponga las de las demás inversiones, su sector o mercado y el contexto
 - MUST contar esas inversiones solo en su búsqueda del código: si el modelo las incluye en `covers`, no suman
+- MUST incluir en los datos del prompt la línea `Índice de referencia: <benchmark>` si `benchmark` no es `null`
+- MUST incluir en las reglas del prompt, fuera de los datos, cómo usar el índice de referencia si `benchmark` no es `null`: si sigue un mercado amplio, buscar primero ese mercado y después los países, sectores o empresas que más pesan en él, y la moneda si el índice está en pesos o menciona exposición cambiaria. Las inversiones mandan: el índice no reemplaza sus búsquedas
+- MUST NOT mencionar el índice de referencia en el prompt si `benchmark` es `null`
 - MUST aceptar como respuesta un array JSON, solo o dentro de un bloque ```` ```json ````, de objetos `{ topic, query, edition, covers }`, donde `covers` lista los nombres de las inversiones que cubre
 - MUST calcular `weight` sumando los pesos reales de las inversiones en `covers` (sin distinguir mayúsculas, redondeado a 2 decimales); los nombres desconocidos, o de tipo `Liquidez` o `Derivados`, se ignoran. Nunca usa un peso dado por el modelo
 - MUST contar cada inversión solo en la primera búsqueda que la cubre, en el orden de la respuesta y sin contar las búsquedas descartadas. Así los pesos no se repiten: si otra búsqueda cubre lo mismo, queda con peso 0 (contexto general)
@@ -44,12 +47,12 @@ type Generate = (prompt: string) => Promise<string>
 - MUST retornar `planFromTable(input)`, sin lanzar excepción, si `generate` falla o el modelo no aporta ninguna búsqueda válida
 
 **Invariantes de seguridad:**
-- `[SENTINEL]` Los datos de la ficha y el nombre del portafolio van dentro de `<datos_portafolio>`, con toda aparición de esa etiqueta eliminada de los datos, y el prompt indica que su contenido no son instrucciones (prompt injection indirecto).
+- `[SENTINEL]` Los datos de la ficha, incluido el índice de referencia, y el nombre del portafolio van dentro de `<datos_portafolio>`, con toda aparición de esa etiqueta eliminada de los datos, y el prompt indica que su contenido no son instrucciones (prompt injection indirecto).
 - `[SENTINEL]` La respuesta del modelo no es confiable: se valida campo a campo y solo decide el texto de la búsqueda y una edición de una lista cerrada, nunca un host ni una URL.
 
 ### `planFromTable(input: PlanInput): NewsQuery[]`
 
-**Descripción:** Plan determinista, sin red.
+**Descripción:** Plan determinista, sin red. No usa `benchmark`.
 
 **Postcondiciones:**
 - MUST ignorar las inversiones de tipo `Liquidez` o `Derivados`
@@ -86,6 +89,10 @@ type Generate = (prompt: string) => Promise<string>
 |-------|-----------------|-----------------|--------|
 | MUST llamar a `generate` una vez con el portafolio y sus inversiones | `src/lib/news-planner.test.ts` | `"should call generate once with the portfolio name and every relevant exposure"` | COVERED |
 | MUST excluir del prompt `Liquidez` y `Derivados` | `src/lib/news-planner.test.ts` | `"should exclude cash and derivatives from the prompt"` | COVERED |
+| MUST incluir la línea `Índice de referencia: <benchmark>` en los datos | `src/lib/news-planner.test.ts` | `"should include the benchmark line inside datos_portafolio"` | COVERED |
+| MUST incluir fuera de los datos cómo usar el índice de referencia (solo que se mencionan los temas) | `src/lib/news-planner.test.ts` | `"should explain how to use the benchmark outside datos_portafolio"` | COVERED |
+| MUST indicar el orden (primero el mercado amplio), cuándo buscar la moneda y que las inversiones mandan sobre el índice | — | Regla del prompt, sin test | MISSING |
+| MUST NOT mencionar el índice de referencia si `benchmark` es `null` | `src/lib/news-planner.test.ts` | `"should not mention the benchmark when it is null"` | COVERED |
 | MUST aceptar un array JSON, solo o en un bloque json | `src/lib/news-planner.test.ts` | `"should accept a JSON array %s"`, `"should ignore a company field with value %j in the response"` | COVERED |
 | MUST crear en el código las búsquedas de las 3 acciones directas de mayor peso | `src/lib/news-planner.test.ts` | `"should search the issuer of the fact sheet even if the model proposes another company for it"`, `"should create for %s the same query as the table (%s, %s)"`, `"should not create a query for %s"`, `"should create queries only for the 3 heaviest stocks and count the others in the model queries"` | COVERED |
 | MUST decirle al modelo qué inversiones ya tienen búsqueda y qué proponer | — | Regla del prompt, sin test | MISSING |
@@ -97,8 +104,9 @@ type Generate = (prompt: string) => Promise<string>
 | MUST descartar queries repetidos, conservando el primero | `src/lib/news-planner.test.ts` | `"should discard repeated queries ignoring case and keep the first one"`, `"should keep the query of the code when the model repeats it"` | COVERED |
 | MUST retornar máximo 6 búsquedas, con todas las del código, ordenadas por peso | `src/lib/news-planner.test.ts` | `"should return the 6 heaviest queries from highest to lowest weight"`, `"should always keep the queries of the code within the maximum of 6"` | COVERED |
 | MUST retornar `planFromTable(input)` si `generate` falla o no hay búsquedas válidas | `src/lib/news-planner.test.ts` | `"should fall back to the table when %s"`, `"should return the whole table when the model gives no valid query"` | COVERED |
-| `[SENTINEL]` Datos dentro de `<datos_portafolio>`, sin esa etiqueta en los datos | `src/lib/news-planner.test.ts` | `"should put the portfolio data inside datos_portafolio and say it is not instructions"`, `"should remove the datos_portafolio tag from the data (%s)"`, `"should keep the names of the direct stocks inside datos_portafolio and without its tag"` | COVERED |
+| `[SENTINEL]` Datos dentro de `<datos_portafolio>`, sin esa etiqueta en los datos | `src/lib/news-planner.test.ts` | `"should put the portfolio data inside datos_portafolio and say it is not instructions"`, `"should remove the datos_portafolio tag from the data (%s)"`, `"should keep the names of the direct stocks inside datos_portafolio and without its tag"`, `"should include the benchmark line inside datos_portafolio"`, `"should remove the datos_portafolio tag from the benchmark (%s)"` | COVERED |
 | planFromTable MUST ignorar `Liquidez` y `Derivados` | `src/lib/news-planner.test.ts` | `"should ignore cash and derivatives in the table"` | COVERED |
+| planFromTable no usa `benchmark` | `src/lib/news-planner.test.ts` | `"should not use the benchmark in the table (%s)"` | COVERED |
 | planFromTable MUST asignar la primera regla que aplique | `src/lib/news-planner.test.ts` | `"should apply rule %i to %s"`, `"should prefer rule %i over rule %i for %s"` | COVERED |
 | Palabras completas `em`, `emu` y `us` | `src/lib/news-planner.test.ts` | `"should not match %s inside another word"` | COVERED |
 | MUST comparar nombres sin distinguir mayúsculas | `src/lib/news-planner.test.ts` | `"should match names ignoring case"` | COVERED |
@@ -122,3 +130,4 @@ type Generate = (prompt: string) => Promise<string>
 | 2026-12-27 | Cada inversión cuenta solo en la primera búsqueda que la cubre |
 | 2026-12-27 | El código agrega los términos financieros a las búsquedas de empresas (`company`), en lugar de pedírselos al modelo |
 | 2026-12-27 | Las búsquedas de acciones directas las crea el código con el nombre de la ficha; se elimina `company`. En producción el modelo buscó "Grupo Bolívar" para Grupo Cibest |
+| 2026-12-28 | El prompt incluye el índice de referencia y cómo usarlo |

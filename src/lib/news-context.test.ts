@@ -141,21 +141,23 @@ describe('buildNewsContext - selection', () => {
         expect(titles(await buildNewsContext([topic('Uno')]))).toEqual(['TITULAR']);
     });
 
+    // G1 solo tiene una noticia: el límite de 6 corta G4 a la mitad y deja fuera G5
+    const GENERAL_TITLES = ['G1 1', 'G2 1', 'G2 2', 'G3 1', 'G3 2', 'G4 1'];
     it.each([
-        ['before', ['G1', 'G2', 'G3', 'Bolsa'], ['G1 1', 'G1 2', 'G2 1', 'Bolsa 1', 'Bolsa 2']],
-        ['after', ['Bolsa', 'G1', 'G2', 'G3'], ['Bolsa 1', 'Bolsa 2', 'G1 1', 'G1 2', 'G2 1']],
-    ])('should return at most 3 general context news when they come %s the weighted topics', async (_case, names, expected) => {
-        const weights: Record<string, number> = { Bolsa: 5, G1: 0, G2: -1.2, G3: 0 };
-        mockSearch(Object.fromEntries(names.map(name => [name, many(name, 5)])));
+        ['before', ['G1', 'G2', 'G3', 'G4', 'G5', 'Bolsa'], [...GENERAL_TITLES, 'Bolsa 1', 'Bolsa 2']],
+        ['after', ['Bolsa', 'G1', 'G2', 'G3', 'G4', 'G5'], ['Bolsa 1', 'Bolsa 2', ...GENERAL_TITLES]],
+    ])('should return at most 6 general context news when they come %s the weighted topics', async (_case, names, expected) => {
+        const weights: Record<string, number> = { Bolsa: 5, G1: 0, G2: -1.2, G3: 0, G4: 0, G5: 0 };
+        mockSearch(Object.fromEntries(names.map(name => [name, many(name, name === 'G1' ? 1 : 5)])));
         const result = await buildNewsContext(names.map(name => topic(name, weights[name])));
         expect(titles(result)).toEqual(expected);
-        expect(headings(result)).toHaveLength(3);
+        expect(headings(result)).toHaveLength(5);
     });
 
     it('should not limit general context news when no topic has weight', async () => {
-        const names = ['G1', 'G2', 'G3'];
+        const names = ['G1', 'G2', 'G3', 'G4'];
         mockSearch(Object.fromEntries(names.map(name => [name, many(name, 5)])));
-        const result = await buildNewsContext([topic('G1', 0), topic('G2', -1.2), topic('G3', 0)]);
+        const result = await buildNewsContext([topic('G1', 0), topic('G2', -1.2), topic('G3', 0), topic('G4', 0)]);
         expect(titles(result)).toEqual(names.flatMap(name => many(name, 2)).map(({ title }) => title));
     });
 });

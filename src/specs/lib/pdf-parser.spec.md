@@ -2,7 +2,7 @@
 
 **Archivo:** `src/lib/pdf-parser.ts`
 **Creada:** 2026-04-14
-**Última revisión:** 2026-12-27
+**Última revisión:** 2026-12-28
 **Estado:** ACTIVE
 
 ## Propósito
@@ -19,15 +19,15 @@ Extrae los nombres de los principales holdings (inversiones) desde el PDF de la 
 
 ### `extractFactSheetFromPdf(pdfBuffer: Buffer): Promise<FactSheet>`
 
-**Descripción:** Lee el PDF una sola vez y retorna sus inversiones (`extractExposuresFromText`), rentabilidades (`parseFactSheetReturns`) y riesgo (`parseFactSheetRisk`, ver `fact-sheet-returns.spec.md`).
+**Descripción:** Lee el PDF una sola vez y retorna sus inversiones (`extractExposuresFromText`), índice de referencia (`extractBenchmarkFromText`), rentabilidades (`parseFactSheetReturns`) y riesgo (`parseFactSheetRisk`, ver `fact-sheet-returns.spec.md`).
 
 ```typescript
 interface Exposure { name: string; type: string; sector: string; weight: number } // weight en porcentaje: 7.44
-interface FactSheet { exposures: Exposure[]; returns: FactSheetReturns | null; risk: PeriodRisk[] }
+interface FactSheet { exposures: Exposure[]; benchmark: string | null; returns: FactSheetReturns | null; risk: PeriodRisk[] }
 ```
 
 **Postcondiciones:**
-- MUST retornar `{ exposures: [], returns: null, risk: [] }`, sin lanzar excepción, si ocurre cualquier error durante el parseo
+- MUST retornar `{ exposures: [], benchmark: null, returns: null, risk: [] }`, sin lanzar excepción, si ocurre cualquier error durante el parseo
 
 ### `extractExposuresFromText(text: string): Exposure[]`
 
@@ -41,6 +41,25 @@ interface FactSheet { exposures: Exposure[]; returns: FactSheetReturns | null; r
 - MUST omitir nombres de 3 caracteres o menos
 - MUST retornar máximo 10 inversiones, sin contar las unidas
 - MUST retornar `[]` si la sección no existe
+
+### `extractBenchmarkFromText(text: string): string | null`
+
+**Descripción:** Función pura que retorna la descripción del índice de referencia. En la ficha va entre los títulos `Índice de referencia:` y `Horizonte recomendado:`, y puede ocupar varias líneas:
+
+```
+Índice de referencia: El índice de referencia es un benchmark teórico compuesto por el índice accionario MSCI
+Emerging Markets Index en pesos colombianos al 95% y IBR Overnight al 5%.
+Horizonte recomendado: El Horizonte de inversión es mayor a 5 años
+```
+
+**Postcondiciones:**
+- MUST retornar el texto entre los dos títulos, sin ellos, sin espacios en los extremos y con los saltos de línea y espacios repetidos reducidos a un espacio
+- MUST retornar `null` si falta alguno de los dos títulos o si no hay texto entre ellos
+- MUST retornar `null` si la ficha dice que no tiene índice: el texto empieza por `No presenta` o es `N/A`, sin distinguir mayúsculas
+- MUST retornar máximo 500 caracteres
+
+**Invariantes de seguridad:**
+- `[SENTINEL]` El límite de 500 caracteres evita que una ficha con otro formato llene el prompt de texto externo. Quien lo use en un prompt debe aislarlo: es contenido externo.
 
 ### `extractHoldingsFromText(text: string): string[]`
 
@@ -98,8 +117,8 @@ interface FactSheet { exposures: Exposure[]; returns: FactSheetReturns | null; r
 | hasHoldingsData MUST retornar false con marcador sin filas | `src/lib/pdf-parser.test.ts` | `"should return false when the section marker is present but has no holding rows"` | COVERED |
 | hasHoldingsData MUST retornar false sin marcador | `src/lib/pdf-parser.test.ts` | `"should return false when the section marker is missing"` | COVERED |
 | pdfHasHoldingsData MUST retornar false en error | `src/lib/pdf-parser.test.ts` | `"should return false on parse error without throwing"` | COVERED |
-| extractFactSheetFromPdf retorna las inversiones, rentabilidades y riesgo del texto del PDF | `src/lib/pdf-parser.test.ts` | `"should return the exposures and the returns of the PDF text"`, `"should return the risk of the PDF text"`, `"should keep the exposures when the PDF has no returns"` | COVERED |
-| extractFactSheetFromPdf MUST retornar `{ exposures: [], returns: null, risk: [] }` en error de parseo | `src/lib/pdf-parser.test.ts` | `"should return an empty fact sheet for %s PDF without throwing"` | COVERED |
+| extractFactSheetFromPdf retorna las inversiones, índice de referencia, rentabilidades y riesgo del texto del PDF | `src/lib/pdf-parser.test.ts` | `"should return the exposures and the returns of the PDF text"`, `"should return the risk of the PDF text"`, `"should return the benchmark of the PDF text"`, `"should keep the exposures when the PDF has no returns"` | COVERED |
+| extractFactSheetFromPdf MUST retornar `{ exposures: [], benchmark: null, returns: null, risk: [] }` en error de parseo | `src/lib/pdf-parser.test.ts` | `"should return an empty fact sheet for %s PDF without throwing"` | COVERED |
 | extractExposuresFromText MUST separar nombre, tipo, sector y peso, en el orden del PDF | `src/lib/pdf-parser.test.ts` | `"should split name, type, sector and weight of "%s""` | COVERED |
 | MUST quitar el guion final del sector (peso negativo) | `src/lib/pdf-parser.test.ts` | `"should remove the trailing hyphen of the sector and keep the weight negative"` | COVERED |
 | MUST usar `0` como peso cuando dice `< 0.01%` | `src/lib/pdf-parser.test.ts` | `"should use weight 0 when the row says "< 0.01%""` | COVERED |
@@ -108,6 +127,10 @@ interface FactSheet { exposures: Exposure[]; returns: FactSheetReturns | null; r
 | MUST omitir nombres de 3 caracteres o menos | `src/lib/pdf-parser.test.ts` | `"should omit names of 3 characters or fewer"` | COVERED |
 | MUST retornar máximo 10 inversiones, sin contar las unidas | `src/lib/pdf-parser.test.ts` | `"should return at most 10 exposures without counting merged rows"` | COVERED |
 | extractExposuresFromText MUST retornar `[]` si la sección no existe | `src/lib/pdf-parser.test.ts` | `"should return an empty array when the section is missing"` | COVERED |
+| extractBenchmarkFromText MUST retornar el texto entre los dos títulos, en una línea y sin espacios de más | `src/lib/pdf-parser.test.ts` | `"should return the benchmark of a published fact sheet (%s)"`, `"should trim the text and collapse line breaks and repeated spaces"` | COVERED |
+| extractBenchmarkFromText MUST retornar `null` si falta un título o no hay texto entre ellos | `src/lib/pdf-parser.test.ts` | `"should return null when %s"` | COVERED |
+| extractBenchmarkFromText MUST retornar `null` si la ficha dice que no tiene índice | `src/lib/pdf-parser.test.ts` | `"should return null when the fact sheet says it has no benchmark (%j)"`, `"should keep a benchmark that only contains "no presenta" in the middle"` | COVERED |
+| extractBenchmarkFromText MUST retornar máximo 500 caracteres (`[SENTINEL]`) | `src/lib/pdf-parser.test.ts` | `"should return at most 500 characters"`, `"should apply the limit to the text without repeated spaces and leave no space at the end"` | COVERED |
 
 ---
 
@@ -128,3 +151,4 @@ interface FactSheet { exposures: Exposure[]; returns: FactSheetReturns | null; r
 | 2026-12-27 | `extractHoldingsFromPdf` se reemplaza por `extractExposuresFromPdf`, que conserva tipo, sector y peso |
 | 2026-12-27 | `extractExposuresFromPdf` se reemplaza por `extractFactSheetFromPdf`, que también retorna las rentabilidades |
 | 2026-12-27 | `extractFactSheetFromPdf` también retorna el riesgo |
+| 2026-12-28 | `extractBenchmarkFromText`: índice de referencia, que `extractFactSheetFromPdf` también retorna |

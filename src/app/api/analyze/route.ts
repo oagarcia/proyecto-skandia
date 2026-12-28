@@ -7,7 +7,7 @@ import { buildPdfDataUrl } from '@/lib/portfolio-pdf-link';
 import { extractFactSheetFromPdf, type Exposure, type FactSheet } from '@/lib/pdf-parser';
 import { formatFactSheetReturns, formatFactSheetRisk } from '@/lib/fact-sheet-returns';
 import { extractLinks, restoreLinks } from '@/lib/news-links';
-import { planNewsQueries } from '@/lib/news-planner';
+import { planNewsQueries, type PlanInput } from '@/lib/news-planner';
 import { buildNewsContext } from '@/lib/news-context';
 import { stripTag } from '@/lib/prompt-safety';
 import { TimeoutError, withTimeout } from '@/lib/timeout';
@@ -24,9 +24,9 @@ const PLANNER_TIMEOUT_MS = 10_000;
 const ANALYSIS_TIMEOUT_MS = 200_000;
 
 /** Returns '' on any failure: the analysis continues without news. */
-async function fetchGoogleNews(portfolioName: string, exposures: Exposure[], genAI: GoogleGenerativeAI): Promise<string> {
+async function fetchGoogleNews(input: PlanInput, genAI: GoogleGenerativeAI): Promise<string> {
     try {
-        const queries = await planNewsQueries({ portfolioName, exposures }, async prompt => {
+        const queries = await planNewsQueries(input, async prompt => {
             const model = genAI.getGenerativeModel({ model: aiSettings.newsPlannerModel }, { timeout: PLANNER_TIMEOUT_MS });
             return (await model.generateContent(prompt)).response.text();
         });
@@ -117,15 +117,15 @@ export async function POST(request: Request) {
         // The PDF comes first: its holdings decide which news to search for
         console.log(`[Analysis] Fetching PDF for ${portfolio.name}...`);
         const { pdfBase64 } = await getPortfolioPdf(portfolio.name);
-        const { exposures, returns, risk }: FactSheet = pdfBase64
+        const { exposures, benchmark, returns, risk }: FactSheet = pdfBase64
             ? await extractFactSheetFromPdf(Buffer.from(pdfBase64, 'base64'))
-            : { exposures: [], returns: null, risk: [] };
+            : { exposures: [], benchmark: null, returns: null, risk: [] };
         const returnsText = returns ? formatFactSheetReturns(returns) : '';
         const riskText = formatFactSheetRisk(risk);
 
         const [yahooNews, googleNews] = await Promise.all([
             fetchYahooNews(portfolio.name, exposures, browser),
-            fetchGoogleNews(portfolio.name, exposures, genAI),
+            fetchGoogleNews({ portfolioName: portfolio.name, exposures, benchmark }, genAI),
         ]);
         const newsContext = [googleNews, yahooNews].filter(Boolean).join('\n\n');
         console.log(`[Analyze API] News fetched (Google: ${googleNews.length}, Yahoo: ${yahooNews.length})`);

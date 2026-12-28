@@ -1,7 +1,8 @@
 import type { Exposure } from './pdf-parser';
 import { stripTag } from './prompt-safety';
 
-export interface PlanInput { portfolioName: string; exposures: Exposure[] }
+/** `benchmark` is its description in the fact sheet. */
+export interface PlanInput { portfolioName: string; exposures: Exposure[]; benchmark: string | null }
 
 /** `weight` is the percent of the portfolio the query covers; 0 means general context. */
 export interface NewsQuery { topic: string; query: string; edition: 'CO' | 'US'; weight: number }
@@ -42,7 +43,7 @@ export async function planNewsQueries(input: PlanInput, generate: Generate): Pro
     const stocks = relevant.filter(isDirectStock).sort((a, b) => b.weight - a.weight).slice(0, MAX_STOCK_QUERIES);
     const stockQueries = stocks.map(stock => ({ ...planExposure(stock), weight: stock.weight }));
     try {
-        const answer = await generate(buildPrompt(input.portfolioName, relevant, stocks));
+        const answer = await generate(buildPrompt(input, relevant, stocks));
         const others = relevant.filter(exposure => !stocks.includes(exposure));
         const queries = parsePlan(answer, others, stockQueries);
         if (queries.length > 0) return [...stockQueries, ...queries.slice(0, MAX_PLANNED_QUERIES - stocks.length)].sort(byWeight);
@@ -60,11 +61,15 @@ function isDirectStock(exposure: Exposure): boolean {
         && planExposure(exposure).topic === name;
 }
 
-function buildPrompt(portfolioName: string, exposures: Exposure[], stocks: Exposure[]): string {
+function buildPrompt({ portfolioName, benchmark }: PlanInput, exposures: Exposure[], stocks: Exposure[]): string {
     const rows = exposures.map(({ name, type, sector, weight }) => `- ${name} | ${type} | ${sector} | ${weight}%`);
     const searched = stocks.length > 0 ? ['Inversiones que ya tienen búsqueda:', ...stocks.map(({ name }) => `- ${name}`)] : [];
+    const benchmarkData = benchmark ? [`Índice de referencia: ${benchmark}`] : [];
+    const benchmarkRules = benchmark ? `
+- Usa el índice de referencia para saber qué mercado sigue el portafolio. Si es un mercado amplio, busca primero ese mercado y después los países, sectores o empresas que más pesan en él. Si está en pesos o menciona exposición cambiaria, busca también la moneda.
+- El índice de referencia no reemplaza las búsquedas de las inversiones: ellas mandan si apuntan a otro mercado.` : '';
     // 🛡️ SENTINEL: The fact sheet is external content. It is isolated in a tag that the data cannot close.
-    const data = stripTag([`Portafolio: ${portfolioName}`, 'Inversiones (nombre | tipo | sector | peso):', ...rows, ...searched].join('\n'), DATA_TAG);
+    const data = stripTag([`Portafolio: ${portfolioName}`, ...benchmarkData, 'Inversiones (nombre | tipo | sector | peso):', ...rows, ...searched].join('\n'), DATA_TAG);
 
     return `Eres un analista financiero. Planea búsquedas en Google News que ayuden a decidir si comprar, mantener o vender este portafolio de Skandia Colombia.
 
@@ -76,7 +81,7 @@ ${data}
 Reglas:
 - Busca lo que mueve el valor del portafolio, no el nombre literal de sus inversiones. Para un fondo o ETF, busca el mercado, sector o activo en el que invierte. Para un emisor de deuda, busca noticias sobre su situación financiera.
 - No repitas las inversiones que ya tienen búsqueda ni busques otras empresas en su lugar. Busca las demás inversiones, y el sector o mercado de las que ya tienen.
-- Da prioridad a las inversiones de mayor peso y agrupa las que dependen de lo mismo.
+- Da prioridad a las inversiones de mayor peso y agrupa las que dependen de lo mismo.${benchmarkRules}
 - Ordena las búsquedas de la más directa a la más general: primero las inversiones, después su sector o mercado y al final el contexto.
 - Incluye cada inversión en "covers" de una sola búsqueda, la más directa.
 - Incluye una búsqueda del contexto que más afecte al portafolio (tasas, inflación, dólar o política económica).

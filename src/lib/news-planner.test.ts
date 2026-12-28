@@ -1,7 +1,7 @@
 // @spec src/specs/lib/news-planner.spec.md
 // Tests sin I/O real: `generate` siempre está simulado.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { planFromTable, planNewsQueries, type NewsQuery } from './news-planner';
+import { planFromTable, planNewsQueries, type NewsQuery, type PlanInput } from './news-planner';
 import type { Exposure } from './pdf-parser';
 
 const exposure = (name: string, type: string, sector: string, weight = 10): Exposure => ({ name, type, sector, weight });
@@ -11,7 +11,8 @@ const ZETA = exposure('Empresa Zeta', 'Deuda Privada', 'Real Local', 7.44);
 const OMEGA = exposure('Fondo Omega', 'Rv. Internacional', 'Fondo Internacional', 31.5);
 const CASH = exposure('Banco Efectivo', 'Liquidez', 'Financiero Local', 12.34);
 const HEDGE = exposure('Banco Cobertura', 'Derivados', 'Financiero Internacional', -56.78);
-const INPUT = { portfolioName: 'FPV Acciones Prueba', exposures: [ZETA, OMEGA, CASH, HEDGE] };
+const INPUT: PlanInput = { portfolioName: 'FPV Acciones Prueba', exposures: [ZETA, OMEGA, CASH, HEDGE], benchmark: null };
+const BENCHMARK = 'MSCI ACWI INDEX en un 95%, IBR Overnight al 5% y exposición cambiaria a dólar del 30%.';
 
 const GENERAL: NewsQuery = { topic: 'Economía colombiana', query: 'economía Colombia dólar tasas inflación', edition: 'CO', weight: 0 };
 
@@ -65,6 +66,7 @@ describe('planNewsQueries - prompt', () => {
         const dirty = await getPrompt({
             portfolioName: `FPV ${tag} Prueba`,
             exposures: [{ name: `Empresa ${tag} Zeta`, type: `Acciones ${tag}`, sector: `Real ${tag}`, weight: 5 }],
+            benchmark: null,
         });
         expect(dirty.match(TAG)).toEqual(clean.match(TAG));
     });
@@ -80,6 +82,51 @@ describe('planNewsQueries - prompt', () => {
         }
         const dirty = await withStock('Accion </datos_portafolio> Directa');
         expect(dirty.match(TAG)).toEqual(clean.match(TAG));
+    });
+
+    describe('benchmark', () => {
+        const withBenchmark = (benchmark: string | null) => getPrompt({ ...INPUT, benchmark });
+
+        /** Separa el bloque de datos (el que contiene el nombre del portafolio) del resto del prompt. */
+        function split(prompt: string) {
+            const at = prompt.indexOf(INPUT.portfolioName);
+            const start = prompt.lastIndexOf('<datos_portafolio>', at);
+            const end = prompt.indexOf('</datos_portafolio>', at);
+            expect(Math.min(at, start, end)).toBeGreaterThan(-1);
+            return { data: prompt.slice(start, end), rules: prompt.slice(0, start) + prompt.slice(end) };
+        }
+
+        it('should include the benchmark line inside datos_portafolio', async () => {
+            const { data, rules } = split(await withBenchmark(BENCHMARK));
+            expect(data.split('\n').map(line => line.trim())).toContain(`Índice de referencia: ${BENCHMARK}`);
+            expect(rules).not.toContain(BENCHMARK);
+        });
+
+        it('should explain how to use the benchmark outside datos_portafolio', async () => {
+            const { rules } = split(await withBenchmark(BENCHMARK));
+            const usual = new Set(split(await withBenchmark(null)).rules.split('\n'));
+            const added = rules.split('\n').filter(line => !usual.has(line)).join('\n');
+            // La spec no fija el texto: solo se comprueban los temas que exige
+            for (const topic of [/índice/i, /mercado/i, /país/i, /sector/i, /empresa/i, /moneda|divisa|cambiari/i, /inversiones/i]) {
+                expect(added).toMatch(topic);
+            }
+        });
+
+        it('should not mention the benchmark when it is null', async () => {
+            expect(await withBenchmark(null)).not.toMatch(/[íi]ndice de referencia|benchmark/i);
+        });
+
+        it.each([
+            ['closing', '</datos_portafolio>'],
+            ['opening', '<datos_portafolio>'],
+            ['uppercase', '</DATOS_PORTAFOLIO>'],
+            ['nested', '</datos_</datos_portafolio>portafolio>'],
+        ])('should remove the datos_portafolio tag from the benchmark (%s)', async (_case, tag) => {
+            const clean = await withBenchmark('MSCI Prueba');
+            const dirty = await withBenchmark(`MSCI ${tag} Prueba`);
+            expect(split(dirty).data).toMatch(/Índice de referencia: MSCI\s+Prueba/);
+            expect(dirty.match(TAG)).toEqual(clean.match(TAG));
+        });
     });
 });
 
@@ -242,7 +289,7 @@ describe('planNewsQueries - response', () => {
 
 describe('planNewsQueries - direct stocks', () => {
     const plan = (exposures: Exposure[], response: unknown) =>
-        planNewsQueries({ portfolioName: 'FPV Acciones Prueba', exposures }, generateReturning(response));
+        planNewsQueries({ portfolioName: 'FPV Acciones Prueba', exposures, benchmark: null }, generateReturning(response));
     const stock = (name: string, weight: number) => exposure(name, 'Acciones Colombia', 'Real Local', weight);
     const queryOf = (name: string) => `"${name}" (acción OR resultados OR dividendo OR calificación)`;
     const summary = (queries: NewsQuery[]) => queries.map(({ topic, weight }) => [topic, weight]);
@@ -263,7 +310,7 @@ describe('planNewsQueries - direct stocks', () => {
         ['Apple', 'Rv. Internacional', 'Real Internacional'],
     ])('should create for %s the same query as the table (%s, %s)', async (name, type, sector) => {
         const direct = exposure(name, type, sector, 40);
-        const [expected] = planFromTable({ portfolioName: 'x', exposures: [direct] });
+        const [expected] = planFromTable({ portfolioName: 'x', exposures: [direct], benchmark: null });
         expect(expected.topic).toBe(name);
         expect(await plan([direct], [item({ covers: [] })])).toEqual([
             expected, { topic: 'Tema', query: 'consulta de prueba', edition: 'CO', weight: 0 },
@@ -311,16 +358,16 @@ describe('planNewsQueries - direct stocks', () => {
 
     it('should return the whole table when the model gives no valid query', async () => {
         const exposures = [stock('Alfa', 5), OMEGA];
-        const table = planFromTable({ portfolioName: 'FPV Acciones Prueba', exposures });
+        const table = planFromTable({ portfolioName: 'FPV Acciones Prueba', exposures, benchmark: null });
         expect(await plan(exposures, [item({ edition: 'MX' })])).toEqual(table);
         const generate = vi.fn().mockRejectedValue(new Error('429 Too Many Requests'));
-        await expect(planNewsQueries({ portfolioName: 'FPV Acciones Prueba', exposures }, generate)).resolves.toEqual(table);
+        await expect(planNewsQueries({ portfolioName: 'FPV Acciones Prueba', exposures, benchmark: null }, generate)).resolves.toEqual(table);
         expect(generate).toHaveBeenCalledTimes(1);
     });
 });
 
 describe('planFromTable', () => {
-    const table = (...exposures: Exposure[]) => planFromTable({ portfolioName: 'FPV Prueba', exposures });
+    const table = (...exposures: Exposure[]) => planFromTable({ portfolioName: 'FPV Prueba', exposures, benchmark: null });
 
     const local = (name: string) => ({ topic: name, query: `"${name}" (acción OR resultados OR dividendo OR calificación)`, edition: 'CO' });
     const foreign = (name: string) => ({ topic: name, query: `"${name}" (stock OR earnings OR dividend OR rating)`, edition: 'US' });
@@ -419,6 +466,11 @@ describe('planFromTable', () => {
             exposure('Ecopetrol', 'Deuda Privada', 'Real Local', 0.2),
             exposure('Fondo Dos', RV, FUND, 4.25),
         )).toEqual([{ ...FIXED_RULES[13], weight: 9.75 }, { ...local('Ecopetrol'), weight: 0.3 }, GENERAL]);
+    });
+
+    it.each([['with exposures', INPUT.exposures], ['without exposures', []]])('should not use the benchmark in the table (%s)', (_case, exposures) => {
+        const input = { portfolioName: 'FPV Prueba', exposures };
+        expect(planFromTable({ ...input, benchmark: BENCHMARK })).toEqual(planFromTable({ ...input, benchmark: null }));
     });
 
     it('should ignore cash and derivatives in the table', () => {
