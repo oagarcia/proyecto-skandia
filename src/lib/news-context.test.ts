@@ -8,7 +8,7 @@ import { searchGoogleNews, type NewsItem } from './google-news';
 import type { NewsQuery } from './news-planner';
 
 const LINK = 'https://news.google.com/rss/articles/x';
-const news = (title: string): NewsItem => ({ title, source: 'La República', date: '2026-12-23', link: LINK });
+const news = (title: string, date = '2026-12-23'): NewsItem => ({ title, source: 'La República', date, link: LINK });
 const many = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => news(`${prefix} ${index + 1}`));
 const line = (title: string) => `- **${title}** (La República, 2026-12-23) [Fuente Noticia](${LINK})`;
 const topic = (name: string, weight = 20): NewsQuery => ({ topic: name, query: `consulta ${name}`, edition: 'CO', weight });
@@ -26,10 +26,16 @@ const titles = (result: string) => [...result.matchAll(/^- \*\*(.*?)\*\*/gm)].ma
 const headings = (result: string) => result.match(/^### .*$/gm) ?? [];
 
 beforeEach(() => {
+    // Solo se simula la fecha: setImmediate sigue siendo real
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-27T15:00:00Z') });
     vi.mocked(searchGoogleNews).mockReset();
     for (const method of ['log', 'warn', 'error'] as const) vi.spyOn(console, method).mockImplementation(() => {});
 });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+});
 
 describe('buildNewsContext - search', () => {
     it('should run every search in parallel with its query and edition', async () => {
@@ -92,7 +98,7 @@ describe('buildNewsContext - selection', () => {
     });
 
     it.each([
-        [4, 99.97], [4, 50], [3, 49.99], [3, 15], [2, 14.99], [2, 0], [2, -1.2],
+        [6, 99.97], [6, 50], [4, 49.99], [4, 15], [2, 14.99], [2, 0], [2, -1.2],
     ])('should choose %i news for a topic with weight %d', async (count, weight) => {
         mockSearch({ Uno: many('Noticia', 10) });
         expect(titles(await buildNewsContext([topic('Uno', weight)]))).toEqual(many('Noticia', count).map(({ title }) => title));
@@ -104,14 +110,53 @@ describe('buildNewsContext - selection', () => {
     });
 
     it('should return at most 14 news in the order of the queries', async () => {
-        const names = ['A', 'B', 'C', 'D', 'E'];
+        const names = ['A', 'B', 'C', 'D'];
         mockSearch(Object.fromEntries(names.map(name => [name, many(name, 10)])));
         const result = await buildNewsContext(names.map(name => topic(name, 60)));
         expect(titles(result)).toEqual([
-            ...['A', 'B', 'C'].flatMap(name => many(name, 4)), ...many('D', 2),
+            ...many('A', 6), ...many('B', 6), ...many('C', 2),
         ].map(({ title }) => title));
         // Un tema sin noticias no deja su encabezado
-        expect(headings(result)).toHaveLength(4);
+        expect(headings(result)).toHaveLength(3);
+    });
+
+    // A las 00:30 UTC en Colombia aún es el día anterior; a las 23:30 han pasado casi 15 días desde el inicio del día 14
+    it.each(['2026-12-27T00:30:00Z', '2026-12-27T23:30:00Z'])('should choose first the news of the last 14 days in UTC (%s)', async now => {
+        vi.stubEnv('TZ', 'America/Bogota');
+        vi.setSystemTime(new Date(now));
+        mockSearch({ Uno: [
+            news('Vieja 1', '2026-12-01'), news('Dia 14', '2026-12-13'), news('Dia 15', '2026-12-12'),
+            news('Reciente', '2026-12-20'), news('Hoy', '2026-12-27'),
+        ] });
+        expect(titles(await buildNewsContext([topic('Uno', 60)]))).toEqual(['Dia 14', 'Reciente', 'Hoy', 'Vieja 1', 'Dia 15']);
+    });
+
+    it('should apply the topic limit after choosing recent news first', async () => {
+        mockSearch({ Uno: [news('Vieja 1', '2026-12-01'), news('Vieja 2', '2026-12-05'), news('Reciente', '2026-12-26')] });
+        expect(titles(await buildNewsContext([topic('Uno', 5)]))).toEqual(['Reciente', 'Vieja 1']);
+    });
+
+    it('should keep the recent one of two news with the same title', async () => {
+        mockSearch({ Uno: [news('Titular', '2026-12-01'), news('TITULAR', '2026-12-26')] });
+        expect(titles(await buildNewsContext([topic('Uno')]))).toEqual(['TITULAR']);
+    });
+
+    it.each([
+        ['before', ['G1', 'G2', 'G3', 'Bolsa'], ['G1 1', 'G1 2', 'G2 1', 'Bolsa 1', 'Bolsa 2']],
+        ['after', ['Bolsa', 'G1', 'G2', 'G3'], ['Bolsa 1', 'Bolsa 2', 'G1 1', 'G1 2', 'G2 1']],
+    ])('should return at most 3 general context news when they come %s the weighted topics', async (_case, names, expected) => {
+        const weights: Record<string, number> = { Bolsa: 5, G1: 0, G2: -1.2, G3: 0 };
+        mockSearch(Object.fromEntries(names.map(name => [name, many(name, 5)])));
+        const result = await buildNewsContext(names.map(name => topic(name, weights[name])));
+        expect(titles(result)).toEqual(expected);
+        expect(headings(result)).toHaveLength(3);
+    });
+
+    it('should not limit general context news when no topic has weight', async () => {
+        const names = ['G1', 'G2', 'G3'];
+        mockSearch(Object.fromEntries(names.map(name => [name, many(name, 5)])));
+        const result = await buildNewsContext([topic('G1', 0), topic('G2', -1.2), topic('G3', 0)]);
+        expect(titles(result)).toEqual(names.flatMap(name => many(name, 2)).map(({ title }) => title));
     });
 });
 

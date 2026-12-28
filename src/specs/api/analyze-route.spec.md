@@ -60,6 +60,13 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 - MUST continuar el análisis si ninguna fuente tiene noticias o la búsqueda falla
 - `[SENTINEL]` Todo el texto de noticias va dentro de `<noticias_externas>`, sin apariciones de esa etiqueta en los datos
 
+**Instrucciones de noticias y veredicto en el prompt:**
+- MUST pedir, por cada noticia usada, la inversión afectada con su peso, el efecto (`Positivo`, `Negativo` o `Neutro`) y el enlace `[Fuente Noticia](url)`, y descartar las que no afecten a las inversiones del portafolio
+- MUST pedir que no invente causas, cifras ni detalles que no estén en el texto de la noticia, porque algunas solo traen el titular
+- MUST pedir un veredicto `Comprar`, `Mantener` o `Vender` que indique qué noticias influyeron y qué opción apoya cada una
+- MUST dar la frase literal que se usa si no hay noticias relevantes (`No se encontraron noticias recientes que afecten a este portafolio.`) y si ninguna influyó (`Ninguna noticia influyó en este veredicto.`)
+- MUST poner estas instrucciones fuera de `<noticias_externas>`
+
 **Selección de modelo Gemini:**
 - Si `selectedModel` está provisto y validado: usa ese modelo
 - Si no: intenta modelos de la lista `allowedModels` en orden, con manejo de errores 429 (rate limit de Google)
@@ -76,8 +83,7 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 El prompt incluye:
 - Nombre, tipo, perfil de riesgo del portafolio
 - Rentabilidades: diaria, mensual, 6 meses, anual
-- Score preliminar y recomendación de `analyzePortfolio`
-- Noticias del mercado (de Google News o Yahoo Finance)
+- Noticias del mercado (de Google News y Yahoo Finance)
 - Ficha técnica en PDF (si disponible)
 
 El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Riesgo, Composición, Noticias del Mercado, Veredicto Final.
@@ -94,6 +100,10 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | Una fuente vacía o que falla no afecta a la otra | `src/app/api/analyze/route.test.ts` | `"should keep Yahoo Finance when %s"`, `"should keep Google News when Yahoo Finance %s"` | COVERED |
 | MUST continuar el análisis sin noticias o si la búsqueda falla | `src/app/api/analyze/route.test.ts` | `"should complete the analysis when %s"` | COVERED |
 | `[SENTINEL]` Noticias dentro de `<noticias_externas>`, sin esa etiqueta en los datos | `src/app/api/analyze/route.test.ts` | `"should put the news of both sources inside noticias_externas"`, `"should remove the noticias_externas tag from the news (%s)"` | COVERED |
+| MUST pedir efecto y enlace de cada noticia, y el veredicto, fuera de `<noticias_externas>` (solo los literales de la spec) | `src/app/api/analyze/route.test.ts` | `"should include "%s" outside noticias_externas"` | COVERED |
+| MUST dar las frases literales sin noticias relevantes y sin influencia | `src/app/api/analyze/route.test.ts` | `"should include "%s" outside noticias_externas"`, `"should include the literal sentences when there is no news"` | COVERED |
+| MUST pedir la inversión afectada con su peso, descartar las noticias ajenas y decir qué opción apoya cada una | — | Regla del prompt, sin test | MISSING |
+| MUST pedir que no invente causas, cifras ni detalles | — | Regla del prompt, sin test | MISSING |
 | Demás reglas MUST de la ruta | — | — | MISSING |
 
 > El resto de la ruta solo se verifica por los tests unitarios de sus dependencias.
@@ -130,3 +140,4 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | 2026-12-27 | Tests de la ruta para la lógica de noticias de Yahoo Finance; se registran como MISSING las demás reglas MUST. Sin cambios de reglas |
 | 2026-12-27 | Google News ya no recibe el browser compartido |
 | 2026-12-27 | Las noticias se buscan según la exposición del portafolio, y Google News complementa a Yahoo Finance en lugar de sustituirlo |
+| 2026-12-27 | El veredicto debe basarse en las noticias que afectan a las inversiones del portafolio. Se quita del prompt documentado el score de `analyzePortfolio`, que la ruta no usa |

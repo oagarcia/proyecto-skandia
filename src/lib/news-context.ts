@@ -2,6 +2,8 @@ import { searchGoogleNews, type NewsItem } from './google-news';
 import type { NewsQuery } from './news-planner';
 
 const MAX_NEWS = 14;
+const MAX_GENERAL_NEWS = 3;
+const RECENT_DAYS = 14;
 
 // Quote and chart pages that Google News lists as if they were articles
 const QUOTE_PAGE = /stock price, news|noticias, cotización|market cap|capitalización bursátil|gráfico interactivo/i;
@@ -11,6 +13,8 @@ export async function buildNewsContext(queries: NewsQuery[]): Promise<string> {
     const results = await Promise.allSettled(queries.map(({ query, edition }) => searchGoogleNews(query, edition)));
     const chosenTitles = new Set<string>();
     const sections: string[] = [];
+    // Without known holdings (no fact sheet) everything is general context, so it is not limited
+    let generalSlots = queries.some(({ weight }) => weight > 0) ? MAX_GENERAL_NEWS : MAX_NEWS;
 
     results.forEach((result, index) => {
         if (result.status === 'rejected') {
@@ -18,11 +22,13 @@ export async function buildNewsContext(queries: NewsQuery[]): Promise<string> {
             return;
         }
         const { topic, weight } = queries[index];
-        const limit = Math.min(getTopicLimit(weight), MAX_NEWS - chosenTitles.size);
-        const news = chooseNews(result.value, limit, chosenTitles);
+        const isGeneral = weight <= 0;
+        const limit = Math.min(getTopicLimit(weight), MAX_NEWS - chosenTitles.size, isGeneral ? generalSlots : MAX_NEWS);
+        const news = chooseNews(recentFirst(result.value), limit, chosenTitles);
+        if (isGeneral) generalSlots -= news.length;
         if (news.length === 0) return;
 
-        const share = weight > 0 ? `${weight}% del portafolio` : 'contexto general';
+        const share = isGeneral ? 'contexto general' : `${weight}% del portafolio`;
         sections.push([`### ${topic} (${share})`, ...news.map(formatNews)].join('\n'));
     });
 
@@ -30,8 +36,17 @@ export async function buildNewsContext(queries: NewsQuery[]): Promise<string> {
 }
 
 function getTopicLimit(weight: number): number {
-    if (weight >= 50) return 4;
-    return weight >= 15 ? 3 : 2;
+    if (weight >= 50) return 6;
+    return weight >= 15 ? 4 : 2;
+}
+
+/** Keeps the search order within the recent news and within the older ones. */
+function recentFirst(items: NewsItem[]): NewsItem[] {
+    const oldest = new Date();
+    oldest.setUTCDate(oldest.getUTCDate() - RECENT_DAYS);
+    const oldestDate = oldest.toISOString().slice(0, 10);
+    const isRecent = ({ date }: NewsItem) => date >= oldestDate;
+    return [...items.filter(isRecent), ...items.filter(item => !isRecent(item))];
 }
 
 /** Adds the titles it chooses to `chosenTitles`, so other topics do not repeat them. */

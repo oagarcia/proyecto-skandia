@@ -52,11 +52,13 @@ ${data}
 </${DATA_TAG}>
 
 Reglas:
-- Busca lo que mueve el valor del portafolio, no el nombre literal de sus inversiones. Para un fondo o ETF, busca el mercado, sector o activo en el que invierte. Para una empresa, busca noticias financieras: resultados, dividendos, deuda, calificación o regulación.
+- Busca lo que mueve el valor del portafolio, no el nombre literal de sus inversiones. Para un fondo o ETF, busca el mercado, sector o activo en el que invierte. Para una empresa, usa el nombre con el que la conoce la prensa (por ejemplo, ISA y no Interconexión Eléctrica) y esta forma, sin comillas: Ecopetrol (acción OR resultados OR dividendo OR calificación). En inglés: (stock OR earnings OR dividend OR rating).
 - Da prioridad a las inversiones de mayor peso y agrupa las que dependen de lo mismo.
+- Ordena las búsquedas de la más directa a la más general: primero las inversiones, después su sector o mercado y al final el contexto.
+- Incluye cada inversión en "covers" de una sola búsqueda, la más directa.
 - Incluye una búsqueda del contexto que más afecte al portafolio (tasas, inflación, dólar o política económica).
 - Usa la edición "US" y escribe en inglés para mercados y emisores internacionales. Usa la edición "CO" y escribe en español para los colombianos.
-- Cada búsqueda debe tener de 2 a 6 palabras clave, sin fechas ni operadores. Con más palabras Google News no encuentra resultados.
+- Las demás búsquedas deben tener de 2 a 6 palabras clave, sin fechas ni operadores. Con más palabras Google News no encuentra resultados.
 
 Responde solo con un array JSON de 4 a 6 objetos:
 [{"topic": "tema corto en español", "query": "palabras clave", "edition": "CO" o "US", "covers": ["nombres exactos de las inversiones relacionadas"]}]
@@ -71,14 +73,21 @@ function parsePlan(answer: string, exposures: Exposure[]): NewsQuery[] {
     if (!Array.isArray(items)) return [];
 
     const queries = new Map<string, NewsQuery>();
+    // Each holding counts only in the first query that covers it, so the weights do not repeat
+    let uncovered = exposures;
     for (const item of items) {
-        const query = parseQuery(item, exposures);
-        if (query && !queries.has(query.query.toLowerCase())) queries.set(query.query.toLowerCase(), query);
+        const parsed = parseQuery(item);
+        if (!parsed || queries.has(parsed.query.toLowerCase())) continue;
+        const { covers, ...query } = parsed;
+        const isCovered = ({ name }: Exposure) => covers.has(name.toLowerCase());
+        const weight = uncovered.filter(isCovered).reduce((sum, exposure) => sum + exposure.weight, 0);
+        uncovered = uncovered.filter(exposure => !isCovered(exposure));
+        queries.set(query.query.toLowerCase(), { ...query, weight: round(weight) });
     }
     return [...queries.values()].sort(byWeight).slice(0, MAX_PLANNED_QUERIES);
 }
 
-function parseQuery(item: unknown, exposures: Exposure[]): NewsQuery | null {
+function parseQuery(item: unknown): (Omit<NewsQuery, 'weight'> & { covers: Set<string> }) | null {
     if (typeof item !== 'object' || item === null) return null;
     const { topic: rawTopic, query: rawQuery, edition, covers } = item as Record<string, unknown>;
     const topic = parseText(rawTopic, 1, 80);
@@ -86,9 +95,7 @@ function parseQuery(item: unknown, exposures: Exposure[]): NewsQuery | null {
     if (!topic || !query || (edition !== 'CO' && edition !== 'US')) return null;
     if (!Array.isArray(covers) || !covers.every(name => typeof name === 'string')) return null;
 
-    const names = new Set(covers.map(name => name.trim().toLowerCase()));
-    const weight = exposures.reduce((sum, { name, weight }) => (names.has(name.toLowerCase()) ? sum + weight : sum), 0);
-    return { topic, query, edition, weight: round(weight) };
+    return { topic, query, edition, covers: new Set(covers.map(name => name.trim().toLowerCase())) };
 }
 
 function parseText(value: unknown, min: number, max: number): string | null {
