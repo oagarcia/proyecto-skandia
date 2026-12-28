@@ -80,14 +80,16 @@ async function fetchYahooDataWithBrowser(browser: Browser, symbol: string): Prom
                     console.log(`[Yahoo Finance] Scraping article: ${title}`);
                     return scrapeArticleContent(browser, url);
                 });
-                return heading + await withTimeout(content, deadline - Date.now());
+                const detail = await withTimeout(content, deadline - Date.now());
+                return detail === null ? null : heading + detail;
             } catch (error) {
                 console.error('[Yahoo Finance] Error scraping article detail', error);
                 return `${heading}(No se pudo cargar el detalle)\n [Fuente](${url})\n`;
             }
         }));
 
-        return text + articles.join('') + (news.length === 0 ? "No se encontraron noticias recientes automáticamente.\n" : '');
+        const recent = articles.filter(article => article !== null);
+        return text + (recent.join('') || "No se encontraron noticias recientes automáticamente.\n");
     } catch (error: unknown) {
         console.error(`[Yahoo Finance] Error scraping ${symbol}:`, error);
         // 🛡️ SENTINEL: Error details stay in the server log. The result ends up in the Gemini prompt.
@@ -222,7 +224,15 @@ function formatDate(datetime: unknown): string {
     return Number.isNaN(date.getTime()) ? 'no disponible' : date.toISOString().slice(0, 10);
 }
 
-async function scrapeArticleContent(browser: Browser, url: string): Promise<string> {
+/** Yahoo lists articles from months ago for some symbols. An unknown date is not considered old. */
+function isTooOld(date: string): boolean {
+    const oldest = new Date();
+    oldest.setUTCDate(oldest.getUTCDate() - yahooFinanceResearchConfig.settings.maxNewsAgeDays);
+    return date < oldest.toISOString().slice(0, 10);
+}
+
+/** Returns null when the article is too old. */
+async function scrapeArticleContent(browser: Browser, url: string): Promise<string | null> {
     const page = await browser.newPage();
     await page.setRequestInterception(true);
     page.on('request', (req) => {
@@ -241,7 +251,12 @@ async function scrapeArticleContent(browser: Browser, url: string): Promise<stri
             const el = document.querySelector('article time[datetime]');
             return el ? el.getAttribute('datetime') : null;
         })()`);
-        const dateLine = `Fecha: ${formatDate(datetime)}\n`;
+        const date = formatDate(datetime);
+        if (isTooOld(date)) {
+            await page.close();
+            return null;
+        }
+        const dateLine = `Fecha: ${date}\n`;
 
         const summary = await page.evaluate(`(() => {
             const body = document.querySelector('.caas-body');

@@ -13,7 +13,7 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 
 - `./browser` — `getBrowser()` y `closeBrowser()`
 - `./timeout` — `withTimeout`
-- `@/config/yahoo-finance-settings` — `settings.maxNewsToAnalyze` (el mapeo portafolio → símbolos lo resuelve `/api/analyze`, no este módulo)
+- `@/config/yahoo-finance-settings` — `settings.maxNewsToAnalyze` y `settings.maxNewsAgeDays` (los símbolos los elige `yahoo-symbols.ts`)
 - `p-limit` — límite de concurrencia
 - `puppeteer-core` — tipos de Browser
 
@@ -45,6 +45,8 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 - MUST abrir solo los artículos cuya URL tenga hostname `finance.yahoo.com` y pathname que empiece por `/news/` o `/m/`, o de la forma `/<sección>[/<subsección>...]/articles/<artículo>` (ej: `/markets/stocks/articles/x-123.html`, `/real-estate/articles/y-456.html`), con una a tres secciones formadas solo por minúsculas, dígitos y guiones; las demás noticias se descartan, incluidas las URLs malformadas
 - MUST conservar el símbolo y sus demás noticias si falla la carga de un artículo
 - MUST incluir, justo debajo del título de cada artículo cargado, `Fecha: AAAA-MM-DD` (UTC), tomada del atributo `datetime` del primer `<time datetime>` dentro de `<article>`
+- MUST omitir los artículos cargados cuya fecha tenga más de `settings.maxNewsAgeDays` días. Los que no tienen fecha, o no se pudieron cargar, se conservan. El máximo por símbolo se aplica antes: las omitidas no se reemplazan
+- MUST escribir `No se encontraron noticias recientes automáticamente.` si no queda ninguna noticia
 - MUST escribir `Fecha: no disponible` si ese elemento no existe o su fecha no es válida; el valor crudo de la página nunca llega al resultado
 
 *Límite de tiempo:*
@@ -93,6 +95,9 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 | MUST abrir solo artículos de `finance.yahoo.com` bajo `/news/`, `/m/` o `/<sección>/articles/` (`[SENTINEL]` SSRF) | `src/lib/yahoo-finance.test.ts` | `"should open articles under /news/ and /m/ and include them"`, `"should open and include the section article "%s""`, `"should not open or include news with the disallowed URL "%s""` | COVERED |
 | MUST conservar el símbolo y sus demás noticias si falla un artículo | `src/lib/yahoo-finance.test.ts` | `"should keep the symbol and its other news when an article navigation fails"`, `"should keep the symbol and its other news when an article extraction fails"` | COVERED |
 | MUST incluir la fecha (UTC) de cada artículo debajo de su título | `src/lib/yahoo-finance.test.ts` | `"should include the date of each article right below its title"`, `"should show the article date "%s" in UTC"`, `"should use the first dated time of the article when %s"` | COVERED |
+| MUST omitir los artículos de más de `settings.maxNewsAgeDays` días | `src/lib/yahoo-finance.test.ts` | `"should omit the articles older than maxNewsAgeDays (%i) and keep the one at the limit"` | COVERED |
+| MUST conservar los artículos sin fecha o no cargados | `src/lib/yahoo-finance.test.ts` | `"should keep an article that %s"` | COVERED |
+| MUST indicar que no hay noticias recientes si no queda ninguna | `src/lib/yahoo-finance.test.ts` | `"should say that there are no recent news when %s"` | COVERED |
 | MUST escribir `Fecha: no disponible` si falta o no es válida, sin el valor crudo | `src/lib/yahoo-finance.test.ts` | `"should say the date is not available when the page %s"`, `"should never include the raw datetime %j"` | COVERED |
 | MUST dedicar como máximo 30 segundos a cada símbolo, incluidos sus artículos | `src/lib/yahoo-finance.test.ts` | `"should share the 30 seconds among the quote and all its articles"`, `"should count the 30 seconds of each symbol from its own turn"` | COVERED |
 | MUST omitir el símbolo sin datos de cotización a los 30 segundos | `src/lib/yahoo-finance.test.ts` | `"should omit a symbol after 30 seconds when opening its page never ends"`, `"should omit a symbol after 30 seconds when %s never ends and keep the others"` | COVERED |
@@ -128,3 +133,4 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 | 2026-12-27 | Yahoo movió sus artículos a `/<sección>/articles/` y el precio a `qsp-price`: se aceptan las rutas nuevas y se lee el precio de los elementos nuevos |
 | 2026-12-27 | Cada artículo incluye su fecha de publicación |
 | 2026-12-27 | Límite de 30 segundos por símbolo: en producción un navegador colgado agotó los 300 segundos de la función |
+| 2026-12-27 | Se omiten las noticias de más de 60 días: en algunos símbolos Yahoo Finance muestra artículos de hace meses |

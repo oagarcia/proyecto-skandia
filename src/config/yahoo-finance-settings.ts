@@ -1,18 +1,47 @@
-export const yahooFinanceResearchConfig = {
-    // Map of Portfolio Name -> Array of Yahoo Finance Symbols
-    // When a portfolio matches a key here, the system will fetch data from Yahoo Finance 
-    // instead of performing a generic Google Search.
+interface YahooFinanceResearchConfig {
+    portfolios: Record<string, string[]>;
+    issuers: { symbol: string; issuer: string; holdings: string[] }[];
+    settings: { maxNewsToAnalyze: number; maxNewsAgeDays: number; minIssuerWeight: number; maxSymbols: number };
+}
+
+export const yahooFinanceResearchConfig: YahooFinanceResearchConfig = {
+    // Fixed symbols for a portfolio. The other portfolios get theirs from `issuers`.
     portfolios: {
         "FPV Acciones Nuevas Tecnología": [
-            "%5EIXIC", // NASDAQ Composite
+            "^IXIC",   // NASDAQ Composite
             "BST",     // BlackRock Science and Technology Trust
             "IXN"      // iShares Global Tech ETF
-        ],
-        "FPV Acciones Grupo Cibest": [
-            "CIB"      // Bancolombia
         ]
     },
+    // Issuers with useful news in Yahoo Finance. `holdings` are the names as the fact sheet writes them.
+    issuers: [
+        { symbol: "CIB", issuer: "Grupo Cibest", holdings: ["Grupo Cibest", "Bancolombia", "Bancolombia Panama"] },
+        {
+            symbol: "AVAL",
+            issuer: "Grupo Aval",
+            holdings: [
+                "Grupo Aval Limited",
+                "Banco De Bogota",
+                "Banco De Occidente",
+                "Banco Popular",
+                "Banco Comercial Av Villas",
+                "Corporacion Financiera Colombi" // The fact sheet truncates it
+            ]
+        },
+        { symbol: "EC", issuer: "Ecopetrol", holdings: ["Ecopetrol"] },
+        {
+            symbol: "BBVA",
+            issuer: "BBVA, matriz en España",
+            holdings: ["Banco Bilbao Vizcaya Argentaria", "Banco Bilbao Vizcaya Argentaria Sa Espana"]
+        },
+        { symbol: "SAN", issuer: "Santander, matriz en España", holdings: ["Banco Santander De Negocios Colombia"] },
+        { symbol: "REP.MC", issuer: "Repsol", holdings: ["Repsol"] },
+        { symbol: "IBIT", issuer: "iShares Bitcoin Trust", holdings: ["Ishares Bitcoin Trust Etf"] }
+    ],
     settings: {
-        maxNewsToAnalyze: 5 // Default number of news items to fetch and analyze per symbol
+        maxNewsToAnalyze: 5, // News items per symbol
+        maxNewsAgeDays: 60,
+        minIssuerWeight: 15, // Percent of the portfolio
+        maxSymbols: 2        // Per analysis, unless the portfolio has fixed symbols
     }
 };

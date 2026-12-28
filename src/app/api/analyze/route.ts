@@ -12,8 +12,8 @@ import { buildNewsContext } from '@/lib/news-context';
 import { stripTag } from '@/lib/prompt-safety';
 import { TimeoutError, withTimeout } from '@/lib/timeout';
 import { aiSettings } from '@/config/ai-settings';
-import { yahooFinanceResearchConfig } from '@/config/yahoo-finance-settings';
 import { fetchYahooFinanceDataForSymbols } from '@/lib/yahoo-finance';
+import { describeYahooTargets, selectYahooTargets } from '@/lib/yahoo-symbols';
 import { validatePortfolio, validateApiKey, validateModel } from '@/lib/validation';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
@@ -53,6 +53,23 @@ function insertInSection(analysis: string, section: number, text: string): strin
     if (heading?.index === undefined) return `${text}\n\n${analysis}`;
     const end = heading.index + heading[0].length;
     return `${analysis.slice(0, end)}\n\n${text}\n${analysis.slice(end)}`;
+}
+
+/** Returns '' without symbols or on any failure: the analysis continues without Yahoo Finance. */
+async function fetchYahooNews(portfolioName: string, exposures: Exposure[], browser: Browser | null): Promise<string> {
+    const targets = selectYahooTargets(portfolioName, exposures);
+    if (targets.length === 0) return '';
+    const symbols = targets.map(({ symbol }) => symbol);
+    console.log(`[Analyze API] Yahoo Finance symbols for ${portfolioName}:`, symbols);
+    try {
+        const news = await fetchYahooFinanceDataForSymbols(symbols, browser || undefined);
+        const description = describeYahooTargets(targets);
+        if (!news || !description) return news;
+        return `Inversiones del portafolio relacionadas con cada símbolo de Yahoo Finance:\n${description}\n${news}`;
+    } catch (error) {
+        console.error('[Analyze API] Error fetching Yahoo Finance:', error);
+        return '';
+    }
 }
 
 export async function POST(request: Request) {
@@ -97,27 +114,9 @@ export async function POST(request: Request) {
             console.warn('[Analyze API] Failed to launch shared browser, falling back to individual instances:', e);
         }
 
-        // --- PARALLEL FETCHING START ---
-        // 1. Start Fetching PDF (Ficha Técnica)
-        console.log(`[Analysis] Fetching PDF for ${portfolio.name}...`);
-        const pdfPromise = getPortfolioPdf(portfolio.name);
-
-        // 2. Start Yahoo Finance Research if configured
-        let yahooPromise = Promise.resolve('');
-        // @ts-expect-error - yahooFinanceResearchConfig type might not match exact structure but it works
-        const yahooSymbols = yahooFinanceResearchConfig.portfolios[portfolio.name];
-
-        if (yahooSymbols && Array.isArray(yahooSymbols) && yahooSymbols.length > 0) {
-            console.log(`[Analyze API] Yahoo Finance configuration found for ${portfolio.name}:`, yahooSymbols);
-            yahooPromise = fetchYahooFinanceDataForSymbols(yahooSymbols, browser || undefined).catch(error => {
-                console.error('[Analyze API] Error fetching Yahoo Finance:', error);
-                return '';
-            });
-        }
-
-        // --- AWAIT RESULTS ---
         // The PDF comes first: its holdings decide which news to search for
-        const { pdfBase64 } = await pdfPromise;
+        console.log(`[Analysis] Fetching PDF for ${portfolio.name}...`);
+        const { pdfBase64 } = await getPortfolioPdf(portfolio.name);
         const { exposures, returns, risk }: FactSheet = pdfBase64
             ? await extractFactSheetFromPdf(Buffer.from(pdfBase64, 'base64'))
             : { exposures: [], returns: null, risk: [] };
@@ -125,7 +124,7 @@ export async function POST(request: Request) {
         const riskText = formatFactSheetRisk(risk);
 
         const [yahooNews, googleNews] = await Promise.all([
-            yahooPromise,
+            fetchYahooNews(portfolio.name, exposures, browser),
             fetchGoogleNews(portfolio.name, exposures, genAI),
         ]);
         const newsContext = [googleNews, yahooNews].filter(Boolean).join('\n\n');
@@ -217,6 +216,8 @@ La app mostrará las rentabilidades debajo del título de la sección 2 y el rie
         - Efecto: Positivo o Negativo para esa inversión, y por qué. Si la noticia trata de otra empresa (por ejemplo, el vendedor en una compra), no le atribuyas a la inversión los beneficios de esa empresa. Descarta las noticias neutras, sin un efecto claro o sobre operaciones pequeñas frente al tamaño de la empresa.
         - Los datos negativos que traiga la noticia (por ejemplo, más provisiones o menores márgenes), aunque su efecto general sea positivo. Si no trae, no escribas nada al respecto.
         - Su identificador, tal como aparece en el contexto: [N1]. La app lo convierte en el enlace. NO escribas URLs.
+      - Distingue entre acciones y deuda. Si la inversión es Deuda Privada, Deuda Pública o Rf. Internacional, el efecto es sobre la capacidad de pago del emisor o sobre las tasas de interés: que suba o baje la acción del emisor no es por sí solo un efecto positivo o negativo.
+      - Si la noticia es sobre la matriz de un emisor, dilo y no le atribuyas sus resultados a la filial.
       - Las marcadas como "solo titular", o con "No se pudo cargar el detalle", no traen más texto: di solo lo que afirma el titular. NO inventes causas, cifras ni detalles que no estén en el texto de la noticia; si el titular no permite saber el efecto, descarta la noticia.
       - NO cites noticias que no estén en el contexto.
       - Si ninguna noticia es relevante, escribe exactamente: "No se encontraron noticias recientes que afecten a este portafolio." No la reemplaces por un análisis de mercado general.
