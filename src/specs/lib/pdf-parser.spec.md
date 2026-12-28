@@ -7,7 +7,7 @@
 
 ## Propósito
 
-Extrae los nombres de los principales holdings (inversiones) desde el PDF de la ficha técnica de un portafolio Skandia. Los holdings extraídos se usan como queries para buscar noticias relevantes en Google News.
+Extrae los nombres de los principales holdings (inversiones) desde el PDF de la ficha técnica de un portafolio Skandia. Las inversiones extraídas (con tipo, sector y peso) alimentan las búsquedas de noticias (ver `news-planner.spec.md`).
 
 ## Dependencias
 
@@ -17,16 +17,36 @@ Extrae los nombres de los principales holdings (inversiones) desde el PDF de la 
 
 ## API Pública
 
-### `extractHoldingsFromPdf(pdfBuffer: Buffer): Promise<string[]>`
+### `extractExposuresFromPdf(pdfBuffer: Buffer): Promise<Exposure[]>`
 
-**Descripción:** Parsea un buffer de PDF y extrae los nombres de los holdings de la sección "Principales inversiones del portafolio".
+**Descripción:** Parsea un PDF y retorna las inversiones de la sección "Principales inversiones del portafolio" (`extractExposuresFromText` sobre su texto).
 
-**Precondiciones:**
-- `pdfBuffer` debe ser un Buffer válido (puede ser un PDF corrupto o vacío)
+```typescript
+interface Exposure { name: string; type: string; sector: string; weight: number } // weight en porcentaje: 7.44
+```
+
+**Postcondiciones:**
+- MUST retornar `[]`, sin lanzar excepción, si ocurre cualquier error durante el parseo
+
+### `extractExposuresFromText(text: string): Exposure[]`
+
+**Postcondiciones:**
+- MUST retornar una inversión por cada fila que termine en porcentaje, en el orden del PDF, con las mismas reglas de nombre que `extractHoldingsFromText`
+- MUST separar tipo y sector: `Ecopetrol S.A.Acciones ColombiaReal Local7.44%` → `{ name: 'Ecopetrol', type: 'Acciones Colombia', sector: 'Real Local', weight: 7.44 }`
+- MUST quitar el guion final del sector (`Financiero Local-1.20%` es un peso negativo de derivados: sector `Financiero Local`, `weight: -1.2`)
+- MUST usar `0` como peso cuando la ficha dice `< 0.01%`
+- MUST retornar `type: ''` y `sector: ''` si la fila no tiene un tipo conocido
+- MUST unir las filas con el mismo nombre y tipo sumando sus pesos (redondeado a 2 decimales), en la posición de la primera; el mismo nombre con otro tipo queda aparte
+- MUST omitir nombres de 3 caracteres o menos
+- MUST retornar máximo 10 inversiones, sin contar las unidas
+- MUST retornar `[]` si la sección no existe
+
+### `extractHoldingsFromText(text: string): string[]`
+
+**Descripción:** Solo los nombres. La usa `hasHoldingsData`.
 
 **Postcondiciones:**
 - MUST retornar `[]` (array vacío) si la sección "Principales inversiones del portafolio" no se encuentra en el texto del PDF
-- MUST retornar `[]` (array vacío, sin lanzar excepción) si ocurre cualquier error durante el parseo
 - MUST retornar máximo 10 holdings (el proceso de captura se detiene al llegar a 10)
 - SHOULD extraer solo líneas que terminen en un porcentaje (ej: `33.09%`) como holdings candidatos
 - MUST retornar solo el nombre del emisor. Cada fila del PDF trae nombre, tipo de inversión, sector y porcentaje, normalmente pegados (`Ecopetrol S.A.Acciones ColombiaReal Local7.44%`, `Citibank NaLiquidezFinanciero Internacional< 0.01%`):
@@ -66,7 +86,6 @@ Extrae los nombres de los principales holdings (inversiones) desde el PDF de la 
 | Regla | Archivo de test | Nombre del test | Estado |
 |-------|-----------------|-----------------|--------|
 | MUST retornar [] si sección no encontrada | `src/lib/pdf-parser.test.ts` | `"should return empty array when section marker is not found"` | COVERED |
-| MUST retornar [] en error de parseo | `src/lib/pdf-parser.test.ts` | `"should return empty array on parse error without throwing"` | COVERED |
 | MUST limitar a 10 holdings máximo | `src/lib/pdf-parser.test.ts` | `"should return at most 10 holdings"` | COVERED |
 | SHOULD extraer holdings de líneas con % | `src/lib/pdf-parser.test.ts` | `"should extract holdings from lines ending in percentage"` | COVERED |
 | MUST retornar solo el nombre del emisor | `src/lib/pdf-parser.test.ts` | `"should return only the issuer name of "%s""`, `"should return the exact names of a published fact sheet"`, `"should cut the name at the investment type "%s""`, `"should strip type keywords from holding names"` | COVERED |
@@ -78,6 +97,16 @@ Extrae los nombres de los principales holdings (inversiones) desde el PDF de la 
 | hasHoldingsData MUST retornar false con marcador sin filas | `src/lib/pdf-parser.test.ts` | `"should return false when the section marker is present but has no holding rows"` | COVERED |
 | hasHoldingsData MUST retornar false sin marcador | `src/lib/pdf-parser.test.ts` | `"should return false when the section marker is missing"` | COVERED |
 | pdfHasHoldingsData MUST retornar false en error | `src/lib/pdf-parser.test.ts` | `"should return false on parse error without throwing"` | COVERED |
+| extractExposuresFromPdf MUST retornar las inversiones del texto del PDF | `src/lib/pdf-parser.test.ts` | `"should return the exposures of the PDF text"` | COVERED |
+| extractExposuresFromPdf MUST retornar `[]` en error de parseo | `src/lib/pdf-parser.test.ts` | `"should return an empty array for %s PDF without throwing"` | COVERED |
+| extractExposuresFromText MUST separar nombre, tipo, sector y peso, en el orden del PDF | `src/lib/pdf-parser.test.ts` | `"should split name, type, sector and weight of "%s""` | COVERED |
+| MUST quitar el guion final del sector (peso negativo) | `src/lib/pdf-parser.test.ts` | `"should remove the trailing hyphen of the sector and keep the weight negative"` | COVERED |
+| MUST usar `0` como peso cuando dice `< 0.01%` | `src/lib/pdf-parser.test.ts` | `"should use weight 0 when the row says "< 0.01%""` | COVERED |
+| MUST retornar `type` y `sector` vacíos sin un tipo conocido | `src/lib/pdf-parser.test.ts` | `"should leave type and sector empty when the row has no known type"` | COVERED |
+| MUST unir las filas con el mismo nombre y tipo | `src/lib/pdf-parser.test.ts` | `"should merge rows with the same name and type in the position of the first one"` | COVERED |
+| MUST omitir nombres de 3 caracteres o menos | `src/lib/pdf-parser.test.ts` | `"should omit names of 3 characters or fewer"` | COVERED |
+| MUST retornar máximo 10 inversiones, sin contar las unidas | `src/lib/pdf-parser.test.ts` | `"should return at most 10 exposures without counting merged rows"` | COVERED |
+| extractExposuresFromText MUST retornar `[]` si la sección no existe | `src/lib/pdf-parser.test.ts` | `"should return an empty array when the section is missing"` | COVERED |
 
 ---
 
@@ -95,3 +124,4 @@ Extrae los nombres de los principales holdings (inversiones) desde el PDF de la 
 | 2026-04-14 | Spec inicial creada |
 | 2026-10-03 | `hasHoldingsSection`/`pdfHasHoldingsSection` reemplazadas por `hasHoldingsData`/`pdfHasHoldingsData`: el marcador solo no basta porque los meses sin publicar traen una plantilla vacía con el título; ahora se exige al menos un holding extraído |
 | 2026-12-27 | Los nombres salen sin tipo, sector, porcentaje ni sufijo legal, y sin repetidos. Antes salían pegados (`Ecopetrol S.A.Acciones ColombiaReal Local7.44%`) y Google News no encontraba nada |
+| 2026-12-27 | `extractHoldingsFromPdf` se reemplaza por `extractExposuresFromPdf`, que conserva tipo, sector y peso |

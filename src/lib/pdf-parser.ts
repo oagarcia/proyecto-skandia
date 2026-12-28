@@ -2,74 +2,68 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const pdf = require('pdf-parse/lib/pdf-parse.js');
 
+/** `weight` is a percent (7.44) and can be negative for derivatives. */
+export interface Exposure { name: string; type: string; sector: string; weight: number }
+
+const MAX_HOLDINGS = 10;
 // Rows look like "Ecopetrol S.A.Acciones ColombiaReal Local7.44%": name, type, sector and percent, glued together.
+const ROW = /^(.*?)\s*(<|-)?\s*(\d+\.\d+)%$/;
 // The first group is greedy to cut at the last type, because a name can contain one ("... Commodity Swap Ucits Etf").
-const NAME_BEFORE_TYPE = /^(.*)(?:Acciones Colombia|Rv\. Internacional|Rf\. Internacional|Deuda Privada|Deuda Pública|Liquidez|Alternativos|Commodity|Derivados)/;
-const PERCENT = /\s*<?\s*\d+\.\d+%$/;
+const NAME_TYPE_SECTOR = /^(.*)(Acciones Colombia|Rv\. Internacional|Rf\. Internacional|Deuda Privada|Deuda Pública|Liquidez|Alternativos|Commodity|Derivados)(.*)$/;
 // The PDF truncates some of them: "S.A. E" (S.A. E.S.P.) and "S" (S.A.)
 const LEGAL_SUFFIX = /\s+(?:S\.A\.(?:\s+E)?|S\s+A|S)$/;
 
-function parseHoldingName(row: string): string {
-    const text = row.replace(PERCENT, '');
-    const name = text.match(NAME_BEFORE_TYPE)?.[1] ?? text;
-    return name.replace(/\s+/g, ' ').trim().replace(LEGAL_SUFFIX, '');
+function parseRow(row: string): Exposure | null {
+    const match = row.match(ROW);
+    if (!match) return null;
+    const [, text, sign, percent] = match;
+    const [, rawName, type, sector] = text.match(NAME_TYPE_SECTOR) ?? [text, text, '', ''];
+    const name = rawName.replace(/\s+/g, ' ').trim().replace(LEGAL_SUFFIX, '');
+    if (name.length <= 3) return null;
+
+    // "< 0.01%" is a residual position
+    const weight = sign === '<' ? 0 : Number(percent) * (sign === '-' ? -1 : 1);
+    return { name, type, sector: sector.trim(), weight };
 }
 
 export const HOLDINGS_SECTION_MARKER = "Principales inversiones del portafolio";
 
-/**
- * Pure function that extracts holding names from the raw text of a PDF.
- * Exported for testability — no I/O, no side effects.
- */
-export function extractHoldingsFromText(text: string): string[] {
-    const startMarker = HOLDINGS_SECTION_MARKER;
-    const startIndex = text.indexOf(startMarker);
-
+/** Every holding row of the section, in order. No I/O. */
+function parseRows(text: string): Exposure[] {
+    const startIndex = text.indexOf(HOLDINGS_SECTION_MARKER);
     if (startIndex === -1) {
-        console.warn('[PDF Parser] "Principales inversiones del portafolio" section not found.');
+        console.warn(`[PDF Parser] "${HOLDINGS_SECTION_MARKER}" section not found.`);
         return [];
     }
-
-    const sectionText = text.slice(startIndex);
-    const lines = sectionText.split('\n');
-
-    const holdings: string[] = [];
-    let capturing = false;
-
-    for (let line of lines) {
-        line = line.trim();
-        if (line.length === 0) continue;
-
-        if (line.includes(startMarker)) {
-            capturing = true;
-            continue;
-        }
-        if (line.startsWith("Emisores") || line.startsWith("Tipo de Inversión")) {
-            continue;
-        }
-
-        if (capturing) {
-            if (holdings.length >= 10) break;
-
-            if (/\d+\.\d+%$/.test(line)) {
-                const name = parseHoldingName(line);
-
-                if (name.length > 3 && !holdings.includes(name)) {
-                    holdings.push(name);
-                }
-            }
-        }
-    }
-
-    return holdings;
+    return text.slice(startIndex).split('\n')
+        .map(line => line.trim())
+        .filter(line => !line.includes(HOLDINGS_SECTION_MARKER) && !/^(?:Emisores|Tipo de Inversión)/.test(line))
+        .map(parseRow)
+        .filter(row => row !== null);
 }
 
-export async function extractHoldingsFromPdf(pdfBuffer: Buffer): Promise<string[]> {
+export function extractHoldingsFromText(text: string): string[] {
+    return [...new Set(parseRows(text).map(({ name }) => name))].slice(0, MAX_HOLDINGS);
+}
+
+/** Holdings with their type, sector and weight. Rows with the same name and type are merged. */
+export function extractExposuresFromText(text: string): Exposure[] {
+    const exposures = new Map<string, Exposure>();
+    for (const row of parseRows(text)) {
+        const key = `${row.name}|${row.type}`;
+        const existing = exposures.get(key);
+        if (existing) existing.weight = Math.round((existing.weight + row.weight) * 100) / 100;
+        else exposures.set(key, row);
+    }
+    return [...exposures.values()].slice(0, MAX_HOLDINGS);
+}
+
+export async function extractExposuresFromPdf(pdfBuffer: Buffer): Promise<Exposure[]> {
     try {
         const data = await pdf(pdfBuffer);
-        const holdings = extractHoldingsFromText(data.text);
-        console.log('[PDF Parser] Extracted holdings:', holdings);
-        return holdings;
+        const exposures = extractExposuresFromText(data.text);
+        console.log('[PDF Parser] Extracted exposures:', exposures);
+        return exposures;
     } catch (error) {
         console.error('[PDF Parser] Error parsing PDF:', error);
         return [];

@@ -9,6 +9,10 @@ describe('aiSettings configuration invariants', () => {
         }
     });
 
+    it('newsPlannerModel must be in allowedModels', () => {
+        expect(aiSettings.allowedModels).toContain(aiSettings.newsPlannerModel);
+    });
+
     it('allowedModels must not be empty', () => {
         expect(aiSettings.allowedModels.length).toBeGreaterThan(0);
     });
