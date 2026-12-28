@@ -126,6 +126,7 @@ describe('planNewsQueries - response', () => {
     it.each([
         ['invalid', item({ edition: 'MX', covers: ['Empresa Zeta', 'Fondo Omega'] })],
         ['repeated', item({ query: 'CONSULTA UNO', covers: ['Empresa Zeta', 'Fondo Omega'] })],
+        ['company', item({ query: '(Zeta)', company: true, covers: ['Empresa Zeta', 'Fondo Omega'] })],
     ])('should not count the exposures covered by a discarded %s query', async (_case, discarded) => {
         const result = await plan([
             item({ query: 'consulta uno', covers: [] }), discarded, item({ query: 'consulta dos', covers: ['Fondo Omega', 'Empresa Zeta'] }),
@@ -191,6 +192,59 @@ describe('planNewsQueries - response', () => {
         ]);
     });
 
+    const CO_TERMS = '(acción OR resultados OR dividendo OR calificación)';
+    const US_TERMS = '(stock OR earnings OR dividend OR rating)';
+
+    it.each([['CO', CO_TERMS], ['US', US_TERMS]])('should add the financial terms to a company query in the %s edition', async (edition, terms) => {
+        expect(await plan([item({ query: '  Empresa Zeta ', edition, company: true })]))
+            .toEqual([{ topic: 'Tema', query: `Empresa Zeta ${terms}`, edition, weight: 7.44 }]);
+    });
+
+    it.each([undefined, false, null, 'true', 1, ['x']])('should keep the query unchanged when company is %j', async company => {
+        const query = `"Empresa Zeta" ${CO_TERMS} ${'x'.repeat(50)}`;
+        expect(await plan([item({ query, company })])).toEqual([{ topic: 'Tema', query, edition: 'CO', weight: 7.44 }]);
+    });
+
+    it.each([
+        ['Ecopetrol (acción OR resultados)', 'Ecopetrol'],
+        ['"Ecopetrol"', 'Ecopetrol'],
+        ['Alphabet (Google)', 'Alphabet'],
+        ['" Grupo "Exito" " (acción) OR (bolsa)', 'Grupo Exito'],
+        [`Ecopetrol (${'x'.repeat(100)})`, 'Ecopetrol'],
+    ])('should clean the company name of %j before adding the terms', async (query, name) => {
+        expect(await plan([item({ query, company: true })])).toEqual([{ topic: 'Tema', query: `${name} ${CO_TERMS}`, edition: 'CO', weight: 7.44 }]);
+    });
+
+    it.each([
+        ['a name of more than 80 characters', 'x'.repeat(81)],
+        ['only a parenthesis', '(Google)'],
+        ['only double quotes', '" " "'],
+        ['only quotes before the parenthesis', '"" (Google)'],
+    ])('should discard a company query with %s and keep the others', async (_case, query) => {
+        const result = await plan([item({ query, company: true }), item({ query: 'otra consulta' })]);
+        expect(result.map(planned => planned.query)).toEqual(['otra consulta']);
+    });
+
+    it('should accept a company query of 80 characters', async () => {
+        const name = 'x'.repeat(80);
+        expect(await plan([item({ query: ` ${name} `, company: true })])).toMatchObject([{ query: `${name} ${CO_TERMS}` }]);
+    });
+
+    it('should compare the final queries to discard repeated ones', async () => {
+        const result = await plan([
+            item({ topic: 'Primero', query: 'Zeta', company: true }),
+            item({ topic: 'Repetido', query: 'ZETA', company: true }),
+            item({ topic: 'Repetido', query: '"Zeta" (Holding)', company: true }),
+            item({ topic: 'Repetido', query: `zeta ${CO_TERMS.toUpperCase()}` }),
+            // Las búsquedas finales son distintas aunque el nombre sea el mismo
+            item({ topic: 'Sin términos', query: 'Zeta', covers: [] }),
+            item({ topic: 'Otra edición', query: 'Zeta', edition: 'US', company: true, covers: [] }),
+        ]);
+        expect(result.map(({ topic, query }) => [topic, query]).sort()).toEqual([
+            ['Otra edición', `Zeta ${US_TERMS}`], ['Primero', `Zeta ${CO_TERMS}`], ['Sin términos', 'Zeta'],
+        ]);
+    });
+
     it('should return the 6 heaviest queries from highest to lowest weight', async () => {
         const weights = [3, 8, 1, 6, 2, 7, 5, 4];
         const exposures = weights.map(weight => exposure(`Emisor ${weight}`, 'Rv. Internacional', 'Emisor Extranjero', weight));
@@ -207,7 +261,7 @@ describe('planNewsQueries - response', () => {
         ['the response is not an array', { topic: 'Tema' }],
         ['the response is null', 'null'],
         ['the array is empty', []],
-        ['no element is valid', [item({ edition: 'MX' }), null]],
+        ['no element is valid', [item({ edition: 'MX' }), item({ query: '(Zeta)', company: true }), null]],
     ])('should fall back to the table when %s', async (_case, response) => {
         const result = await plan(response);
         expect(result).toEqual(planFromTable(INPUT));

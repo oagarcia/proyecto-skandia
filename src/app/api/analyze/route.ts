@@ -115,18 +115,24 @@ Tipo: ${portfolio.type}
       Perfil de Riesgo: ${portfolio.risk}
 Valor: ${portfolio.value} Millones COP
 
-Rentabilidades:
-- Diaria: ${portfolio.returns.daily}
-- Mensual: ${portfolio.returns.monthly}
-- 6 Meses: ${portfolio.returns.sixMonths}
-- Anual(YTD): ${portfolio.returns.yearly}
+Rentabilidades más recientes publicadas por Skandia (variación real de cada periodo, sin anualizar):
+- Último día: ${portfolio.returns.daily}
+- Últimos 30 días: ${portfolio.returns.monthly}
+- Últimos 180 días: ${portfolio.returns.sixMonths}
+- Últimos 365 días: ${portfolio.returns.yearly}
 `;
 
         const parts: Part[] = [];
 
         if (pdfBase64) {
             console.log('[Analysis] PDF fetched successfully. Attaching to prompt.');
-            prompt += `\n\nHe adjuntado la "Ficha Técnica" oficial(PDF) de este portafolio.Por favor, utiliza los datos de este PDF(composiciones, comentarios del gestor, gráficos históricos, comisiones, etc.) para proporcionar un análisis mucho más detallado y preciso.Prioriza los datos del PDF si entran en conflicto con el resumen anterior.`;
+            prompt += `\n\nHe adjuntado la "Ficha Técnica" oficial(PDF) de este portafolio.Por favor, utiliza los datos de este PDF(composiciones, comentarios del gestor, gráficos históricos, comisiones, etc.) para proporcionar un análisis mucho más detallado y preciso.Prioriza los datos del PDF si entran en conflicto con el resumen anterior, salvo en las rentabilidades.
+
+Cómo leer las rentabilidades:
+- Las de la ficha son efectivas anuales y llegan hasta su fecha de corte. Las del resumen anterior son variaciones reales y más recientes. Miden cosas distintas: no son un conflicto, no las compares entre sí ni las pongas en la misma tabla.
+- NUNCA presentes la rentabilidad de un mes o un trimestre de la ficha como lo que subió o cayó el portafolio en ese periodo. Ejemplo: -10,47% efectivo anual en un mes es una caída real cercana a 0,9%. Lo mismo aplica a su diferencia con el benchmark.
+- Para hablar del desempeño reciente usa las variaciones reales del resumen. Para el largo plazo usa las de 1 y 5 años de la ficha.
+- Si la ficha no aclara el periodo de una comisión o costo (por ejemplo, la remuneración efectivamente cobrada), dilo y no la compares con la comisión anual ni la uses en el veredicto.`;
 
             parts.push({
                 inlineData: {
@@ -179,7 +185,9 @@ Rentabilidades:
       ## 6. Veredicto
       Empieza con una sola recomendación en negrita para un inversor a largo plazo: Comprar, Mantener o Vender. Después incluye:
       - Razones: rentabilidad, riesgo y composición.
-      - Noticias que influyeron: por cada una, su título, qué opción apoya (Comprar, Mantener o Vender) y por qué. Da más importancia a las que afectan a inversiones con más peso, y no cambies una recomendación de largo plazo por un movimiento de pocos días.
+      - Noticias que influyeron: máximo 4, solo las de efecto Positivo o Negativo que de verdad pesen en la recomendación. Por cada una, su título, la única opción que apoya (Comprar, Mantener o Vender) y por qué. Evalúa cada noticia por sí misma: puede apoyar una opción distinta a tu recomendación. No incluyas las neutras.
+      - Conclusión de las noticias en conjunto. Escribe exactamente una de estas frases y explica por qué: "Las noticias refuerzan lo que muestran los datos.", "Las noticias debilitan lo que muestran los datos." o "Las noticias no cambian lo que muestran los datos."
+      - Da más importancia a las noticias que afectan a inversiones con más peso, y no cambies una recomendación de largo plazo por un movimiento de pocos días.
       - Si ninguna influyó, escribe exactamente: "Ninguna noticia influyó en este veredicto."
       - Qué haría cambiar esta recomendación.
       

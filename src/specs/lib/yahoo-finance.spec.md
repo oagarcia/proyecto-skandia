@@ -43,6 +43,8 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 - MUST incluir como máximo `settings.maxNewsToAnalyze` noticias por símbolo
 - MUST abrir solo los artículos cuya URL tenga hostname `finance.yahoo.com` y pathname que empiece por `/news/` o `/m/`, o de la forma `/<sección>[/<subsección>...]/articles/<artículo>` (ej: `/markets/stocks/articles/x-123.html`, `/real-estate/articles/y-456.html`), con una a tres secciones formadas solo por minúsculas, dígitos y guiones; las demás noticias se descartan, incluidas las URLs malformadas
 - MUST conservar el símbolo y sus demás noticias si falla la carga de un artículo
+- MUST incluir, justo debajo del título de cada artículo cargado, `Fecha: AAAA-MM-DD` (UTC), tomada del atributo `datetime` del primer `<time datetime>` dentro de `<article>`
+- MUST escribir `Fecha: no disponible` si ese elemento no existe o su fecha no es válida; el valor crudo de la página nunca llega al resultado
 
 *Manejo de browser:*
 - MUST lanzar un browser si no se provee `browserInstance`, uno solo para todos los símbolos
@@ -54,6 +56,7 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 **Invariantes de seguridad:**
 - `[SENTINEL]` Validar la URL de cada noticia antes de abrirla previene SSRF: los enlaces provienen de una página externa y podrían apuntar a servidores internos o de un atacante.
 - `[SENTINEL]` Codificar el símbolo con `encodeURIComponent` al construir la URL evita que altere la ruta o el host.
+- `[SENTINEL]` La fecha del artículo se interpreta y se vuelve a escribir como `AAAA-MM-DD`; el texto crudo del atributo no llega al prompt (prompt injection indirecto).
 - `[SENTINEL]` Los detalles de los errores solo van al log del servidor; nunca al resultado, que termina en el prompt y en la respuesta al usuario.
 
 ### `fetchYahooFinanceData(symbol: string, browserInstance?: Browser): Promise<string>`
@@ -82,6 +85,8 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 | MUST incluir como máximo `settings.maxNewsToAnalyze` noticias por símbolo | `src/lib/yahoo-finance.test.ts` | `"should include at most maxNewsToAnalyze news per symbol (5)"`, `"should include at most maxNewsToAnalyze news per symbol (2)"` | COVERED |
 | MUST abrir solo artículos de `finance.yahoo.com` bajo `/news/`, `/m/` o `/<sección>/articles/` (`[SENTINEL]` SSRF) | `src/lib/yahoo-finance.test.ts` | `"should open articles under /news/ and /m/ and include them"`, `"should open and include the section article "%s""`, `"should not open or include news with the disallowed URL "%s""` | COVERED |
 | MUST conservar el símbolo y sus demás noticias si falla un artículo | `src/lib/yahoo-finance.test.ts` | `"should keep the symbol and its other news when an article navigation fails"`, `"should keep the symbol and its other news when an article extraction fails"` | COVERED |
+| MUST incluir la fecha (UTC) de cada artículo debajo de su título | `src/lib/yahoo-finance.test.ts` | `"should include the date of each article right below its title"`, `"should show the article date "%s" in UTC"`, `"should use the first dated time of the article when %s"` | COVERED |
+| MUST escribir `Fecha: no disponible` si falta o no es válida, sin el valor crudo | `src/lib/yahoo-finance.test.ts` | `"should say the date is not available when the page %s"`, `"should never include the raw datetime %j"` | COVERED |
 | MUST lanzar un solo browser si no se provee `browserInstance` | `src/lib/yahoo-finance.test.ts` | `"should launch a single browser for all symbols when none is provided"` | COVERED |
 | MUST cerrar el browser propio (éxito o error) | `src/lib/yahoo-finance.test.ts` | `"should close its own browser after success"`, `"should close its own browser after failure"` | COVERED |
 | MUST NOT cerrar el browser externo | `src/lib/yahoo-finance.test.ts` | `"should use an external browser without closing it after success"`, `"should use an external browser without closing it after failure"` | COVERED |
@@ -110,3 +115,4 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 | 2026-12-27 | Se reemplaza `getYahooFinanceNews`, que nunca existió, por la API real. Cambio de comportamiento: los símbolos que fallan se omiten y el fallo total retorna string vacío en lugar de un mensaje de error |
 | 2026-12-27 | Tests unitarios sobre las funciones exportadas; reemplazan `tests/test-ssrf.test.ts`, que probaba una copia de la validación de URLs |
 | 2026-12-27 | Yahoo movió sus artículos a `/<sección>/articles/` y el precio a `qsp-price`: se aceptan las rutas nuevas y se lee el precio de los elementos nuevos |
+| 2026-12-27 | Cada artículo incluye su fecha de publicación |

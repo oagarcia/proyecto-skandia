@@ -10,7 +10,14 @@ type Generate = (prompt: string) => Promise<string>;
 
 const MAX_PLANNED_QUERIES = 6;
 const MAX_TABLE_QUERIES = 5;
+const MAX_COMPANY_NAME = 80;
 const DATA_TAG = 'datos_portafolio';
+
+// A company name alone also returns news that barely mention it
+const COMPANY_TERMS = {
+    CO: '(acción OR resultados OR dividendo OR calificación)',
+    US: '(stock OR earnings OR dividend OR rating)',
+};
 
 // Cash and hedges at banks, not what moves the portfolio
 const IRRELEVANT_TYPES = ['Liquidez', 'Derivados'];
@@ -52,7 +59,7 @@ ${data}
 </${DATA_TAG}>
 
 Reglas:
-- Busca lo que mueve el valor del portafolio, no el nombre literal de sus inversiones. Para un fondo o ETF, busca el mercado, sector o activo en el que invierte. Para una empresa, usa el nombre con el que la conoce la prensa (por ejemplo, ISA y no Interconexión Eléctrica) y esta forma, sin comillas: Ecopetrol (acción OR resultados OR dividendo OR calificación). En inglés: (stock OR earnings OR dividend OR rating).
+- Busca lo que mueve el valor del portafolio, no el nombre literal de sus inversiones. Para un fondo o ETF, busca el mercado, sector o activo en el que invierte. Para una empresa, usa como "query" solo el nombre con el que la conoce la prensa (por ejemplo, ISA y no Interconexión Eléctrica) y "company": true.
 - Da prioridad a las inversiones de mayor peso y agrupa las que dependen de lo mismo.
 - Ordena las búsquedas de la más directa a la más general: primero las inversiones, después su sector o mercado y al final el contexto.
 - Incluye cada inversión en "covers" de una sola búsqueda, la más directa.
@@ -61,7 +68,7 @@ Reglas:
 - Las demás búsquedas deben tener de 2 a 6 palabras clave, sin fechas ni operadores. Con más palabras Google News no encuentra resultados.
 
 Responde solo con un array JSON de 4 a 6 objetos:
-[{"topic": "tema corto en español", "query": "palabras clave", "edition": "CO" o "US", "covers": ["nombres exactos de las inversiones relacionadas"]}]
+[{"topic": "tema corto en español", "query": "palabras clave", "edition": "CO" o "US", "covers": ["nombres exactos de las inversiones relacionadas"], "company": true o false}]
 Usa "covers": [] para el contexto general.`;
 }
 
@@ -89,13 +96,22 @@ function parsePlan(answer: string, exposures: Exposure[]): NewsQuery[] {
 
 function parseQuery(item: unknown): (Omit<NewsQuery, 'weight'> & { covers: Set<string> }) | null {
     if (typeof item !== 'object' || item === null) return null;
-    const { topic: rawTopic, query: rawQuery, edition, covers } = item as Record<string, unknown>;
+    const { topic: rawTopic, query: rawQuery, edition, covers, company } = item as Record<string, unknown>;
     const topic = parseText(rawTopic, 1, 80);
-    const query = parseText(rawQuery, 3, 150);
-    if (!topic || !query || (edition !== 'CO' && edition !== 'US')) return null;
+    const text = parseText(rawQuery, 3, 150);
+    if (!topic || !text || (edition !== 'CO' && edition !== 'US')) return null;
     if (!Array.isArray(covers) || !covers.every(name => typeof name === 'string')) return null;
 
+
+    const query = company === true ? buildCompanyQuery(text, edition) : text;
+    if (!query) return null;
     return { topic, query, edition, covers: new Set(covers.map(name => name.trim().toLowerCase())) };
+}
+
+/** Keeps only the name, in case the model already added terms or quotes. */
+function buildCompanyQuery(text: string, edition: NewsQuery['edition']): string | null {
+    const name = text.split('(')[0].replace(/"/g, '').trim();
+    return name && name.length <= MAX_COMPANY_NAME ? `${name} ${COMPANY_TERMS[edition]}` : null;
 }
 
 function parseText(value: unknown, min: number, max: number): string | null {
@@ -137,6 +153,6 @@ function planExposure({ name, type, sector }: Exposure): Omit<NewsQuery, 'weight
     const isColombian = type === 'Acciones Colombia' || sector === 'Cuasisoberano' || sector.endsWith('Local');
     const quotedName = `"${name.replace(/"/g, '')}"`;
     return isColombian
-        ? theme(name, `${quotedName} (acción OR resultados OR dividendo OR calificación)`, 'CO')
-        : theme(name, `${quotedName} (stock OR earnings OR dividend OR rating)`, 'US');
+        ? theme(name, `${quotedName} ${COMPANY_TERMS.CO}`, 'CO')
+        : theme(name, `${quotedName} ${COMPANY_TERMS.US}`, 'US');
 }

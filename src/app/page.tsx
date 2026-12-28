@@ -1020,7 +1020,7 @@ export default function Home() {
                 className="bg-slate-800 border-none rounded-lg px-3 py-1.5 text-xs font-semibold focus:ring-1 focus:ring-emerald-500 outline-none cursor-pointer"
               >
                 <option value="Score">Puntaje Combinado</option>
-                <option value="Yearly">Año (YTD)</option>
+                <option value="Yearly">Último año</option>
                 <option value="SixMonths">6 Meses</option>
                 <option value="Monthly">Mes</option>
                 <option value="Daily">1 Día</option>
