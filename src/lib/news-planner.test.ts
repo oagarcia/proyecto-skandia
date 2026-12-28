@@ -107,6 +107,32 @@ describe('planNewsQueries - response', () => {
         expect(await plan([item({ covers: ['Banco Efectivo', 'Banco Cobertura'] })])).toMatchObject([{ weight: 0 }]);
     });
 
+    it('should count each exposure only in the first query that covers it', async () => {
+        const result = await plan([
+            item({ query: 'consulta uno', covers: ['Empresa Zeta'] }),
+            item({ query: 'consulta dos', covers: ['EMPRESA ZETA', 'Fondo Omega'] }),
+            item({ query: 'consulta tres', covers: ['fondo omega', 'Empresa Zeta'] }),
+        ]);
+        expect(result.map(({ query, weight }) => [query, weight]))
+            .toEqual([['consulta dos', 31.5], ['consulta uno', 7.44], ['consulta tres', 0]]);
+    });
+
+    it('should count both types of a repeated name only in the first query that covers it', async () => {
+        const exposures = [ZETA, exposure('Empresa Zeta', 'Deuda Privada', 'Real Local', 2)];
+        const result = await plan([item({ query: 'consulta uno' }), item({ query: 'consulta dos' })], { ...INPUT, exposures });
+        expect(result.map(({ query, weight }) => [query, weight])).toEqual([['consulta uno', 9.44], ['consulta dos', 0]]);
+    });
+
+    it.each([
+        ['invalid', item({ edition: 'MX', covers: ['Empresa Zeta', 'Fondo Omega'] })],
+        ['repeated', item({ query: 'CONSULTA UNO', covers: ['Empresa Zeta', 'Fondo Omega'] })],
+    ])('should not count the exposures covered by a discarded %s query', async (_case, discarded) => {
+        const result = await plan([
+            item({ query: 'consulta uno', covers: [] }), discarded, item({ query: 'consulta dos', covers: ['Fondo Omega', 'Empresa Zeta'] }),
+        ]);
+        expect(result.map(({ query, weight }) => [query, weight])).toEqual([['consulta dos', 38.94], ['consulta uno', 0]]);
+    });
+
     it('should round the weight to 2 decimals', async () => {
         const exposures = [exposure('Uno Prueba', 'Rv. Internacional', 'x', 0.1), exposure('Dos Prueba', 'Rv. Internacional', 'x', 0.2)];
         expect(await plan([item({ covers: ['Uno Prueba', 'Dos Prueba'] })], { ...INPUT, exposures })).toMatchObject([{ weight: 0.3 }]);

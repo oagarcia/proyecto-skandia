@@ -32,7 +32,9 @@ type Generate = (prompt: string) => Promise<string>
 - MUST llamar a `generate` una sola vez, con un prompt que incluya el nombre del portafolio y, de cada inversión relevante, nombre, tipo, sector y peso
 - MUST excluir del prompt las inversiones de tipo `Liquidez` o `Derivados`: son efectivo y coberturas en bancos, no exposición
 - MUST aceptar como respuesta un array JSON, solo o dentro de un bloque ```` ```json ````, de objetos `{ topic, query, edition, covers }`, donde `covers` lista los nombres de las inversiones que cubre
-- MUST calcular `weight` sumando los pesos reales de las inversiones en `covers` (sin distinguir mayúsculas, cada una una vez, redondeado a 2 decimales); los nombres desconocidos, o de tipo `Liquidez` o `Derivados`, se ignoran. Nunca usa un peso dado por el modelo
+- MUST calcular `weight` sumando los pesos reales de las inversiones en `covers` (sin distinguir mayúsculas, redondeado a 2 decimales); los nombres desconocidos, o de tipo `Liquidez` o `Derivados`, se ignoran. Nunca usa un peso dado por el modelo
+- MUST contar cada inversión solo en la primera búsqueda que la cubre, en el orden de la respuesta y sin contar las búsquedas descartadas. Así los pesos no se repiten: si otra búsqueda cubre lo mismo, queda con peso 0 (contexto general)
+- SHOULD pedir en el prompt que las búsquedas vayan de la más directa a la más general, y que las de empresas usen su nombre en la prensa con términos financieros, `Ecopetrol (acción OR resultados OR dividendo OR calificación)`: traen noticias más relevantes que el nombre con palabras sueltas
 - MUST descartar los elementos inválidos y conservar los demás: `topic` de 1 a 80 caracteres, `query` de 3 a 150, `edition` `CO` o `US`, `covers` array de strings; los textos se recortan (`trim`) y no pueden tener saltos de línea ni `<`, `>`, `[`, `]`
 - MUST descartar queries repetidos (sin distinguir mayúsculas), conservando el primero
 - MUST retornar máximo 6 búsquedas, ordenadas por peso de mayor a menor
@@ -83,6 +85,8 @@ type Generate = (prompt: string) => Promise<string>
 | MUST excluir del prompt `Liquidez` y `Derivados` | `src/lib/news-planner.test.ts` | `"should exclude cash and derivatives from the prompt"` | COVERED |
 | MUST aceptar un array JSON, solo o en un bloque json | `src/lib/news-planner.test.ts` | `"should accept a JSON array %s"` | COVERED |
 | MUST calcular `weight` con los pesos reales de `covers` | `src/lib/news-planner.test.ts` | `"should sum the real weights of the covered exposures"`, `"should ignore repeated and unknown names in covers and any weight given by the model"`, `"should ignore cash and derivatives in covers"`, `"should round the weight to 2 decimals"` | COVERED |
+| MUST contar cada inversión solo en la primera búsqueda válida que la cubre | `src/lib/news-planner.test.ts` | `"should count each exposure only in the first query that covers it"`, `"should count both types of a repeated name only in the first query that covers it"`, `"should not count the exposures covered by a discarded %s query"` | COVERED |
+| SHOULD pedir el orden y la forma de las búsquedas | — | Regla del prompt, sin test | MISSING |
 | MUST descartar los elementos inválidos y conservar los demás (`[SENTINEL]` respuesta no confiable) | `src/lib/news-planner.test.ts` | `"should discard an element with %s and keep the others"`, `"should accept texts at the length limits"`, `"should trim the texts"` | COVERED |
 | MUST descartar queries repetidos, conservando el primero | `src/lib/news-planner.test.ts` | `"should discard repeated queries ignoring case and keep the first one"` | COVERED |
 | MUST retornar máximo 6 búsquedas ordenadas por peso | `src/lib/news-planner.test.ts` | `"should return the 6 heaviest queries from highest to lowest weight"` | COVERED |
@@ -109,3 +113,4 @@ type Generate = (prompt: string) => Promise<string>
 | Fecha | Cambio |
 |-------|--------|
 | 2026-12-27 | Spec inicial creada |
+| 2026-12-27 | Cada inversión cuenta solo en la primera búsqueda que la cubre |

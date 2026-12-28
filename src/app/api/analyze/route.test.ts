@@ -1,5 +1,5 @@
 // @spec src/specs/api/analyze-route.spec.md
-// Cubre solo la "Lógica de noticias". Todas las dependencias externas están simuladas.
+// Cubre la "Lógica de noticias" y las "Instrucciones de noticias y veredicto". Todas las dependencias externas están simuladas.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 interface GeminiCall { apiKey: string; params: { model: string }; options?: { timeout?: number }; contents: unknown }
@@ -174,6 +174,39 @@ describe('POST /api/analyze - news sources', () => {
         expect(await analyzeAndGetPrompt()).toContain(WITH_SYMBOLS);
         expect(planNewsQueries).toHaveBeenCalled();
         expect(fetchYahooFinanceDataForSymbols).toHaveBeenCalled();
+    });
+});
+
+describe('POST /api/analyze - news and verdict instructions', () => {
+    const NO_NEWS = 'No se encontraron noticias recientes que afecten a este portafolio.';
+    const NO_INFLUENCE = 'Ninguna noticia influyó en este veredicto.';
+
+    /** Quita del prompt el bloque que contiene cada noticia, sin confundirlo con otras menciones de la etiqueta. */
+    function removeNewsBlocks(prompt: string): string {
+        return ['Titular de Google News', 'Titular de Yahoo'].reduce((text, title) => {
+            const at = text.indexOf(title);
+            if (at === -1) return text;
+            const start = text.lastIndexOf('<noticias_externas>', at);
+            const end = text.indexOf('</noticias_externas>', at);
+            expect(Math.min(start, end)).toBeGreaterThan(-1);
+            return text.slice(0, start) + text.slice(end);
+        }, prompt);
+    }
+
+    it.each([
+        'Positivo', 'Negativo', 'Neutro', '[Fuente Noticia](url)', 'Comprar', 'Mantener', 'Vender', NO_NEWS, NO_INFLUENCE,
+    ])('should include "%s" outside noticias_externas', async literal => {
+        const outside = removeNewsBlocks(await analyzeAndGetPrompt());
+        expect(outside).not.toContain('Titular de');
+        expect(outside).toContain(literal);
+    });
+
+    it('should include the literal sentences when there is no news', async () => {
+        vi.mocked(buildNewsContext).mockResolvedValue('');
+        vi.mocked(fetchYahooFinanceDataForSymbols).mockResolvedValue('');
+        const prompt = await analyzeAndGetPrompt();
+        expect(prompt).toContain(NO_NEWS);
+        expect(prompt).toContain(NO_INFLUENCE);
     });
 });
 
