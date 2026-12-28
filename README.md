@@ -67,7 +67,7 @@ src/
 ├── config/
 │   ├── ai-settings.ts     # Configuración y lista blanca de modelos de IA
 │   ├── navigation.ts      # Rutas y nombres del menú principal
-│   └── yahoo-finance-settings.ts # Mapeo de tickers/símbolos por portafolio
+│   └── yahoo-finance-settings.ts # Símbolos por portafolio y por emisor
 └── lib/
     ├── browser.ts         # Instancia compartida Puppeteer / Chromium
     ├── fact-sheet-returns.ts # Rentabilidades de la ficha: variación real y comparación con el benchmark
@@ -82,7 +82,8 @@ src/
     ├── skandia-funds.ts   # Cliente de la API de rentabilidades de Skandia (catálogo y series)
     ├── timeout.ts         # Límite de tiempo para operaciones externas
     ├── validation.ts      # Validadores estrictos para llaves, fechas e insumos
-    └── yahoo-finance.ts   # Extractor concurrente limitado (p-limit) para Yahoo Finance
+    ├── yahoo-finance.ts   # Extractor concurrente limitado (p-limit) para Yahoo Finance
+    └── yahoo-symbols.ts    # Símbolos de Yahoo Finance según las inversiones de la ficha
 ```
 
 ---

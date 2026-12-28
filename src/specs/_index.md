@@ -19,6 +19,7 @@ Estado de cobertura de Specification-Driven Development en el proyecto Skandia I
 | `news-planner.ts` | [news-planner.spec.md](lib/news-planner.spec.md) | ACTIVE | `news-planner.test.ts` | 100% |
 | `fact-sheet-returns.ts` | [fact-sheet-returns.spec.md](lib/fact-sheet-returns.spec.md) | ACTIVE | `fact-sheet-returns.test.ts` | 100% |
 | `news-links.ts` | [news-links.spec.md](lib/news-links.spec.md) | ACTIVE | `news-links.test.ts` | 100% |
+| `yahoo-symbols.ts` | [yahoo-symbols.spec.md](lib/yahoo-symbols.spec.md) | ACTIVE | `yahoo-symbols.test.ts` | 100% |
 | `timeout.ts` | [timeout.spec.md](lib/timeout.spec.md) | ACTIVE | `timeout.test.ts` | 100% |
 | `prompt-safety.ts` | [prompt-safety.spec.md](lib/prompt-safety.spec.md) | ACTIVE | `prompt-safety.test.ts` | 100% |
 | `news-context.ts` | [news-context.spec.md](lib/news-context.spec.md) | ACTIVE | `news-context.test.ts` | 100% |
@@ -58,7 +59,7 @@ Estado de cobertura de Specification-Driven Development en el proyecto Skandia I
 |--------|------|-------------|-------|
 | `ai-settings.ts` | [ai-settings.spec.md](config/ai-settings.spec.md) | ACTIVE | `ai-settings.test.ts` |
 | `harvest-settings.ts` | [harvest-settings.spec.md](config/harvest-settings.spec.md) | ACTIVE | `harvest.test.ts` |
-| `yahoo-finance-settings.ts` | [yahoo-finance-settings.spec.md](config/yahoo-finance-settings.spec.md) | ACTIVE | *(sin unit tests)* |
+| `yahoo-finance-settings.ts` | [yahoo-finance-settings.spec.md](config/yahoo-finance-settings.spec.md) | ACTIVE | `yahoo-finance-settings.test.ts` |
 
 ---
 

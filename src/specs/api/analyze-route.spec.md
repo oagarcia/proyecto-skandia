@@ -32,8 +32,8 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 4. `model` inválido → `400` (fuera de `allowedModels` si `restrictModels` es `true`; formato o longitud inválidos si es `false`)
 5. `portfolio` inválido (estructura, caracteres, longitudes) → `400`
 6. Lanzar browser compartido (best-effort, falla silenciosa con fallback a instancias individuales)
-7. **Fetching paralelo:** PDF + Yahoo Finance se inician simultáneamente
-8. Noticias: planea las búsquedas según la exposición del portafolio y combina Google News con Yahoo Finance
+7. PDF: sus inversiones deciden las búsquedas de noticias y los símbolos de Yahoo Finance
+8. **Fetching paralelo:** Google News, con búsquedas planeadas según las inversiones, y Yahoo Finance
 9. Selección de modelo: usa `selectedModel` si se provee, o consulta una lista fija de modelos en paralelo
 10. Genera análisis con Gemini (incluyendo PDF como Part si está disponible)
 11. Retorna el análisis en markdown
@@ -48,8 +48,8 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 | 504 | El modelo superó el límite de tiempo | `{ success: false, error: string }` |
 | 500 | Error interno | `{ success: false, error: "Internal server error" }` |
 
-**Fetching paralelo (Fase 7 del flujo):**
-- MUST iniciar `getPortfolioPdf()` y Yahoo Finance en paralelo (`Promise.all`)
+**Fetching paralelo (Fase 8 del flujo):**
+- MUST obtener primero el PDF y después Google News y Yahoo Finance en paralelo
 - SHOULD continuar aunque alguno falle (los datos son opcionales para el análisis)
 - `getPortfolioPdf()` ya no usa el browser compartido (descarga solo por HTTP, ver `pdf-scraper.spec.md`); el browser compartido solo se usa para Yahoo Finance (Google News usa RSS, ver `google-news.spec.md`)
 - MUST retornar en `pdfUrl` el PDF embebido como `data:` URL construido con `buildPdfDataUrl` (`src/lib/portfolio-pdf-link.ts`), o `null` si no se obtuvo el PDF
@@ -57,7 +57,8 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 **Lógica de noticias:**
 - MUST planear las búsquedas con `planNewsQueries`, a partir del nombre del portafolio y las inversiones del PDF (`extractFactSheetFromPdf`, o `[]` si no hay PDF), y obtener las noticias con `buildNewsContext`
 - MUST hacer la llamada de planeación con la clave del usuario, el modelo `aiSettings.newsPlannerModel` y un timeout de 10 segundos
-- MUST incluir en el prompt tanto las noticias de Google News como las de Yahoo Finance, si el portafolio tiene símbolos configurados. Una fuente vacía o que falla no afecta a la otra
+- MUST incluir en el prompt tanto las noticias de Google News como las de Yahoo Finance. Los símbolos los elige `selectYahooTargets` con el nombre del portafolio y las inversiones del PDF; sin símbolos no se consulta Yahoo Finance. Una fuente vacía o que falla no afecta a la otra
+- MUST incluir el texto de `describeYahooTargets` dentro de `<noticias_externas>`, antes de las noticias de Yahoo Finance, si estas no están vacías: sus nombres vienen de la ficha
 - MUST continuar el análisis si ninguna fuente tiene noticias o la búsqueda falla
 - `[SENTINEL]` Todo el texto de noticias va dentro de `<noticias_externas>`, sin apariciones de esa etiqueta en los datos
 
@@ -85,6 +86,7 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 - MUST pedir, por cada noticia usada, la inversión afectada con su peso, el efecto (`Positivo` o `Negativo`) y su identificador `[N1]`, y descartar las neutras y las que no afecten a las inversiones del portafolio
 - MUST pedir que mencione los datos negativos que traiga una noticia, aunque su efecto general sea positivo, y que no escriba nada al respecto si no los trae
 - SHOULD pedir que el efecto de una noticia se juzgue para la inversión del portafolio y no para otra empresa que aparezca en ella (por ejemplo, el vendedor en una compra), y que se descarten las operaciones pequeñas frente al tamaño de la empresa
+- MUST distinguir en el prompt entre acciones y deuda (`Deuda Privada`, `Deuda Pública` y `Rf. Internacional`): en deuda, el efecto es sobre la capacidad de pago del emisor o las tasas, no sobre el precio de su acción
 - MUST explicar la marca `solo titular` y pedir que una noticia así solo influya en el veredicto si el titular mismo trae un hecho concreto (una cifra, una decisión o un evento). Muchos portafolios no tienen otra fuente, por eso no se excluyen todas
 - SHOULD pedir que la sección 4 resuma la composición sin copiar la ficha, que las causas sin fuente se omitan o se presenten como hipótesis, y un tono sin garantías ni promesas de tranquilidad
 - MUST pedir que no invente causas, cifras ni detalles que no estén en el texto de la noticia, porque algunas solo traen el titular
@@ -122,7 +124,10 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 |-------|-----------------|-----------------|--------|
 | MUST planear con `planNewsQueries` y obtener las noticias con `buildNewsContext` | `src/app/api/analyze/route.test.ts` | `"should plan the news from the portfolio name and the PDF exposures"`, `"should plan the news without exposures when there is no PDF"` | COVERED |
 | MUST planear con la clave del usuario, `aiSettings.newsPlannerModel` y timeout de 10 segundos | `src/app/api/analyze/route.test.ts` | `"should plan with the user key, the planner model and a 10 second timeout"` | COVERED |
-| MUST incluir las noticias de Google News y de Yahoo Finance | `src/app/api/analyze/route.test.ts` | `"should include both Google News and Yahoo Finance in the prompt"`, `"should not query Yahoo Finance for a portfolio without symbols"` | COVERED |
+| MUST incluir las noticias de Google News y de Yahoo Finance | `src/app/api/analyze/route.test.ts` | `"should include both Google News and Yahoo Finance in the prompt"`, `"should query Yahoo Finance with %s"`, `"should not query Yahoo Finance when %s"` | COVERED |
+| MUST obtener primero el PDF y después Google News y Yahoo Finance en paralelo | `src/app/api/analyze/route.test.ts` | `"should get the PDF first and then Google News and Yahoo Finance in parallel"` | COVERED |
+| MUST incluir `describeYahooTargets` dentro de `<noticias_externas>`, antes de las noticias de Yahoo Finance, solo si las hay | `src/app/api/analyze/route.test.ts` | `"should describe the issuers inside noticias_externas before the Yahoo Finance news"`, `"should not describe the issuers when Yahoo Finance %s"` | COVERED |
+| MUST distinguir acciones y deuda en el prompt (solo los literales de la spec) | `src/app/api/analyze/route.test.ts` | `"should include "%s" outside noticias_externas"` | COVERED |
 | Una fuente vacía o que falla no afecta a la otra | `src/app/api/analyze/route.test.ts` | `"should keep Yahoo Finance when %s"`, `"should keep Google News when Yahoo Finance %s"` | COVERED |
 | MUST continuar el análisis sin noticias o si la búsqueda falla | `src/app/api/analyze/route.test.ts` | `"should complete the analysis when %s"` | COVERED |
 | `[SENTINEL]` Noticias dentro de `<noticias_externas>`, sin esa etiqueta en los datos | `src/app/api/analyze/route.test.ts` | `"should put the news of both sources inside noticias_externas"`, `"should remove the noticias_externas tag from the news (%s)"` | COVERED |
@@ -192,3 +197,4 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | 2026-12-27 | El código calcula las rentabilidades de la ficha y pone los enlaces; el prompt descarta las noticias neutras. Un modelo confundió 1 año con 5 y afirmó que el fondo superó a su benchmark |
 | 2026-12-27 | El código muestra el riesgo frente al benchmark en la sección 3; reglas para las noticias con solo titular y menos relleno |
 | 2026-12-27 | Rentabilidades recientes con 2 decimales, valor actual del fondo por encima del de la ficha, y efecto de las noticias según la inversión del portafolio |
+| 2026-12-27 | Yahoo Finance se consulta según las inversiones de la ficha, después del PDF; el prompt distingue acciones y deuda |

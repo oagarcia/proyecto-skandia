@@ -38,11 +38,17 @@ import { planNewsQueries, type NewsQuery } from '@/lib/news-planner';
 import { extractFactSheetFromPdf } from '@/lib/pdf-parser';
 import { getPortfolioPdf } from '@/lib/pdf-scraper';
 import { fetchYahooFinanceDataForSymbols } from '@/lib/yahoo-finance';
+import { describeYahooTargets, selectYahooTargets } from '@/lib/yahoo-symbols';
 
 const API_KEY = 'test-api-key-1234567890';
 const WITH_SYMBOLS = 'FPV Acciones Grupo Cibest';
 const PDF = Buffer.from('%PDF-1.4 ficha');
 const EXPOSURES = [{ name: 'Grupo Cibest', type: 'Acciones Colombia', sector: 'Financiero Local', weight: 93.5 }];
+const BANKS = [
+    { name: 'Banco Bilbao Vizcaya Argentaria', type: 'Deuda Privada', sector: 'Financiero Local', weight: 25 },
+    { name: 'Banco De Bogota', type: 'Deuda Privada', sector: 'Financiero Local', weight: 20 },
+    { name: 'Banco Popular', type: 'Deuda Privada', sector: 'Financiero Local', weight: 10 },
+];
 const QUERIES: NewsQuery[] = [{ topic: 'Grupo Cibest', query: 'Grupo Cibest resultados', edition: 'CO', weight: 93.5 }];
 const GOOGLE_NEWS = '### Grupo Cibest (93.5% del portafolio)\n- **Titular de Google News** (Fuente, 2026-12-23, solo titular)';
 const YAHOO_NEWS = 'CIB precio 45.10 Titular de Yahoo';
@@ -158,10 +164,78 @@ describe('POST /api/analyze - news sources', () => {
         expect(prompt).toContain(YAHOO_NEWS);
     });
 
-    it('should not query Yahoo Finance for a portfolio without symbols', async () => {
-        const prompt = await analyzeAndGetPrompt('FPV Portafolio Sin Simbolos');
+    it.each([
+        ['the holdings of the PDF', 'FPV Portafolio De Prueba', PDF.toString('base64'), ['AVAL', 'BBVA']],
+        ['the fixed symbols of the portfolio', 'FPV Acciones Nuevas Tecnología', PDF.toString('base64'), ['^IXIC', 'BST', 'IXN']],
+        ['the fixed symbols without a PDF', 'FPV Acciones Nuevas Tecnología', null, ['^IXIC', 'BST', 'IXN']],
+    ])('should query Yahoo Finance with %s', async (_case, name, pdfBase64, symbols) => {
+        vi.mocked(getPortfolioPdf).mockResolvedValue({ pdfBase64, pdfUrl: null });
+        vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: BANKS, returns: null, risk: [] });
+        await analyzeAndGetPrompt(name);
+        expect(vi.mocked(fetchYahooFinanceDataForSymbols).mock.calls.map(call => call[0])).toEqual([symbols]);
+    });
+
+    it.each([
+        ['the holdings have no symbols', () => vi.mocked(extractFactSheetFromPdf).mockResolvedValue({
+            exposures: [{ name: 'Grupo Argos', type: 'Acciones Colombia', sector: 'Real Local', weight: 60 }], returns: null, risk: [],
+        })],
+        ['there is no PDF', () => vi.mocked(getPortfolioPdf).mockResolvedValue({ pdfBase64: null, pdfUrl: null })],
+    ])('should not query Yahoo Finance when %s', async (_case, arrange) => {
+        arrange();
+        const prompt = await analyzeAndGetPrompt();
         expect(fetchYahooFinanceDataForSymbols).not.toHaveBeenCalled();
         expect(prompt).toContain(GOOGLE_NEWS);
+    });
+
+    it('should get the PDF first and then Google News and Yahoo Finance in parallel', async () => {
+        const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
+        const pending: { pdf?: () => void; plan?: () => void; yahoo?: () => void } = {};
+        vi.mocked(getPortfolioPdf).mockImplementation(() => new Promise(resolve => {
+            pending.pdf = () => resolve({ pdfBase64: PDF.toString('base64'), pdfUrl: null });
+        }));
+        vi.mocked(planNewsQueries).mockImplementation(() => new Promise(resolve => { pending.plan = () => resolve(QUERIES); }));
+        vi.mocked(fetchYahooFinanceDataForSymbols).mockImplementation(() => new Promise(resolve => { pending.yahoo = () => resolve(YAHOO_NEWS); }));
+
+        const response = post(WITH_SYMBOLS, 'gemini-2.5-flash-lite');
+        await flush();
+        expect(getPortfolioPdf).toHaveBeenCalledTimes(1);
+        expect(planNewsQueries).not.toHaveBeenCalled();
+        expect(fetchYahooFinanceDataForSymbols).not.toHaveBeenCalled();
+
+        pending.pdf?.();
+        await flush();
+        // Ninguna de las dos ha respondido y ya se iniciaron ambas
+        expect(planNewsQueries).toHaveBeenCalledTimes(1);
+        expect(fetchYahooFinanceDataForSymbols).toHaveBeenCalledTimes(1);
+
+        pending.plan?.();
+        pending.yahoo?.();
+        expect((await response).status).toBe(200);
+    });
+
+    it('should describe the issuers inside noticias_externas before the Yahoo Finance news', async () => {
+        vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: BANKS, returns: null, risk: [] });
+        const description = describeYahooTargets(selectYahooTargets(WITH_SYMBOLS, BANKS));
+        expect(description.split('\n')).toHaveLength(2);
+        const prompt = await analyzeAndGetPrompt();
+        const start = prompt.indexOf(description);
+        const end = prompt.indexOf(YAHOO_NEWS);
+        expect(start).toBeGreaterThan(-1);
+        expect(end).toBeGreaterThan(start);
+        expect(prompt.slice(0, start).match(/<\/?noticias_externas>/g)?.at(-1)).toBe('<noticias_externas>');
+        expect(prompt.slice(start, end)).not.toContain('noticias_externas>');
+        expect(removeNewsBlocks(prompt)).not.toContain(description);
+    });
+
+    it.each([
+        ['is empty', () => vi.mocked(fetchYahooFinanceDataForSymbols).mockResolvedValue('')],
+        ['fails', () => vi.mocked(fetchYahooFinanceDataForSymbols).mockRejectedValue(failure())],
+    ])('should not describe the issuers when Yahoo Finance %s', async (_case, arrange) => {
+        arrange();
+        const prompt = await analyzeAndGetPrompt();
+        expect(fetchYahooFinanceDataForSymbols).toHaveBeenCalled();
+        expect(prompt).not.toContain(describeYahooTargets(selectYahooTargets(WITH_SYMBOLS, EXPOSURES)));
+        expect(prompt).not.toContain('CIB (Grupo Cibest)');
     });
 
     it.each([
@@ -485,7 +559,7 @@ describe('POST /api/analyze - news and verdict instructions', () => {
     const NO_INFLUENCE = 'Ninguna noticia influyó en este veredicto.';
 
     it.each([
-        'Positivo', 'Negativo', '[N1]', 'solo titular', 'Comprar', 'Mantener', 'Vender', NO_NEWS, NO_INFLUENCE,
+        'Positivo', 'Negativo', '[N1]', 'solo titular', 'Deuda Privada', 'Deuda Pública', 'Rf. Internacional', 'Comprar', 'Mantener', 'Vender', NO_NEWS, NO_INFLUENCE,
         'Las noticias refuerzan lo que muestran los datos.',
         'Las noticias debilitan lo que muestran los datos.',
         'Las noticias no cambian lo que muestran los datos.',

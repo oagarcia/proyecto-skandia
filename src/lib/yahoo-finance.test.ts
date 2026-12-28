@@ -43,6 +43,8 @@ interface FakeSetup {
 const SECRET = 'net::ERR_INTERNAL at 10.0.0.5:8443';
 const failure = () => new Error(SECRET);
 const never = () => new Promise<never>(() => {});
+/** Reloj de los tests que usan fechas de artículos */
+const NOW = '2026-12-27T12:00:00Z';
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** Browser simulado: distingue la página de cotización de la de un artículo por la URL que navega. */
@@ -496,6 +498,10 @@ describe('fetchYahooFinanceDataForSymbols - news', () => {
 describe('fetchYahooFinanceDataForSymbols - article date', () => {
     const PUBLISHED = '2026-11-10T21:15:21+00:00';
 
+    // Solo se simula la fecha, para que los artículos no superen la antigüedad máxima
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(NOW) }); });
+    afterEach(() => { vi.useRealTimers(); });
+
     /** Resultado para un símbolo con un artículo por documento, titulados `Titular 1`, `Titular 2`... */
     async function getResult(...documents: FakeDocument[]): Promise<string> {
         const items = documents.map((_, index) => news(String(index + 1)));
@@ -561,6 +567,67 @@ describe('fetchYahooFinanceDataForSymbols - article date', () => {
         // V8 acepta como fecha algunos textos con agregados: valen la fecha limpia o "no disponible"
         expect(lineBelow(result, 'Titular 1')).toMatch(/^Fecha: (2026-11-1[01]|no disponible)$/);
         expect(result).not.toContain('IGNORA');
+    });
+});
+
+describe('fetchYahooFinanceDataForSymbols - article age', () => {
+    const { settings } = yahooFinanceResearchConfig;
+    const originalMax = settings.maxNewsAgeDays;
+    const NO_NEWS = 'No se encontraron noticias recientes automáticamente.';
+    const datedArticle = (datetime: string) => ({ document: createArticleDocument([time(datetime)]) });
+
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(NOW) }); });
+    afterEach(() => {
+        settings.maxNewsAgeDays = originalMax;
+        vi.useRealTimers();
+    });
+
+    /** Resultado para un símbolo con un artículo por entrada, titulados `Titular <clave>`. */
+    async function getResult(articles: Record<string, ArticleSetup>): Promise<string> {
+        const items = Object.keys(articles).map(news);
+        const fake = createFakeBrowser({
+            symbols: { AAA: quote('AAA', { news: items }) },
+            articles: Object.fromEntries(items.map(item => [item.url, articles[item.title.replace('Titular ', '')]])),
+        });
+        const result = await fetchYahooFinanceDataForSymbols(['AAA'], fake.browser);
+        expect(result).toContain('AAA precio 10.50');
+        return result;
+    }
+
+    it.each([
+        [60, '2026-10-28T12:00:00Z', '2026-10-27T11:00:00Z'],
+        [10, '2026-12-17T12:00:00Z', '2026-12-16T11:00:00Z'],
+    ])('should omit the articles older than maxNewsAgeDays (%i) and keep the one at the limit', async (days, limit, older) => {
+        if (days !== 60) settings.maxNewsAgeDays = days;
+        const result = await getResult({ reciente: datedArticle('2026-12-26T10:00:00Z'), limite: datedArticle(limit), antigua: datedArticle(older) });
+        expect(result).toContain('Titular reciente');
+        expect(result).toContain('Titular limite');
+        expect(result).toContain(`Fecha: ${limit.slice(0, 10)}`);
+        // Ni el título, ni el enlace, ni la fecha
+        expect(result).not.toContain('antigua');
+        expect(result).not.toContain(older.slice(0, 10));
+        expect(result).not.toContain(NO_NEWS);
+    });
+
+    it.each([
+        ['has no date', { document: createArticleDocument() }, 'Fecha: no disponible'],
+        ['has an invalid date', datedArticle('ayer'), 'Fecha: no disponible'],
+        ['could not be loaded', { gotoError: failure() }, 'Titular dudosa'],
+    ] as [string, ArticleSetup, string][])('should keep an article that %s', async (_case, article, expected) => {
+        const result = await getResult({ antigua: datedArticle('2026-01-15T10:00:00Z'), dudosa: article });
+        expect(result).toContain('Titular dudosa');
+        expect(result).toContain(expected);
+        expect(result).not.toContain('antigua');
+        expect(result).not.toContain(NO_NEWS);
+    });
+
+    it.each([
+        ['every article is too old', { uno: datedArticle('2026-01-15T10:00:00Z'), dos: datedArticle('2025-12-20T10:00:00Z') }],
+        ['the page has no news', {}],
+    ] as [string, Record<string, ArticleSetup>][])('should say that there are no recent news when %s', async (_case, articles) => {
+        const result = await getResult(articles);
+        expect(result).toContain(NO_NEWS);
+        expect(result).not.toContain('Titular');
     });
 });
 
@@ -671,7 +738,7 @@ describe('fetchYahooFinanceDataForSymbols - time limit', () => {
         // Módulo nuevo en cada test: un símbolo colgado no puede afectar a los demás tests
         vi.resetModules();
         ({ fetchYahooFinanceDataForSymbols: fetchSymbols } = await import('./yahoo-finance'));
-        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'], now: new Date(NOW) });
     });
     afterEach(() => { vi.useRealTimers(); });
 
