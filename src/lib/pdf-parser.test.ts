@@ -96,6 +96,78 @@ const PUBLISHED_TEXT = [
     'Información adicional del portafolio y el FVP',
 ].join('\n');
 
+describe('extractHoldingsFromText - issuer name', () => {
+    const extract = (...lines: string[]) => extractHoldingsFromText(makePdfText(lines));
+
+    // Filas reales: pdf-parse entrega nombre, tipo, sector y porcentaje pegados
+    it.each([
+        ['Grupo Cibest S AAcciones ColombiaFinanciero Local35.50%', 'Grupo Cibest'],
+        ['Ecopetrol S.A.Acciones ColombiaReal Local7.44%', 'Ecopetrol'],
+        ['Interconexion Electrica S.A. EAcciones ColombiaReal Local6.88%', 'Interconexion Electrica'],
+        ['Empresa De Energia De Bogota SDeuda PrivadaCuasisoberano6.79%', 'Empresa De Energia De Bogota'],
+        ['Ministerio De Hacienda Y Credito PublicoDeuda PúblicaNación99.97%', 'Ministerio De Hacienda Y Credito Publico'],
+        ['Citibank NaLiquidezFinanciero Internacional< 0.01%', 'Citibank Na'],
+        ['Grupo Aval LimitedRf. InternacionalReal Internacional8.14%', 'Grupo Aval Limited'],
+        ['Davivienda Group S AAcciones ColombiaEmisor Extranjero2.85%', 'Davivienda Group'],
+        ['Repsol S ARv. InternacionalEmisor Extranjero58.05%', 'Repsol'],
+        ['InmovalAlternativosInmobiliario Local6.18%', 'Inmoval'],
+        ['Ishares Diversified Commodity Swap Ucits EtfCommodityFondo Internacional38.20%', 'Ishares Diversified Commodity Swap Ucits Etf'],
+        ['Vanguard S&P 500 Etf VooRv. InternacionalFondo Internacional39.92%', 'Vanguard S&P 500 Etf Voo'],
+        ['Fic Cerrado Ashmore Acciones Colombia  LatamAcciones ColombiaFondo Local3.76%', 'Fic Cerrado Ashmore Acciones Colombia Latam'],
+    ])('should return only the issuer name of "%s"', (row, name) => {
+        expect(extract(row)).toEqual([name]);
+    });
+
+    it.each([
+        'Acciones Colombia', 'Rv. Internacional', 'Rf. Internacional', 'Deuda Privada', 'Deuda Pública',
+        'Liquidez', 'Alternativos', 'Commodity', 'Derivados',
+    ])('should cut the name at the investment type "%s"', type => {
+        expect(extract(`Emisor Uno${type}Real Local7.44%`, `Emisor Dos ${type} Real Local 7.44%`)).toEqual(['Emisor Uno', 'Emisor Dos']);
+    });
+
+    it('should cut the name at the last investment type', () => {
+        expect(extract(
+            'Fondo Liquidez PlusLiquidezFinanciero Local1.00%',
+            'Fondo Deuda Privada AndinaAlternativosFondo Local2.00%',
+        )).toEqual(['Fondo Liquidez Plus', 'Fondo Deuda Privada Andina']);
+    });
+
+    it('should collapse repeated spaces in the name', () => {
+        expect(extract('Banco   De  BogotaLiquidezFinanciero Local1.00%')).toEqual(['Banco De Bogota']);
+    });
+
+    it.each(['S.A.', 'S A', 'S.A. E', 'S'])('should remove the legal suffix "%s"', suffix => {
+        expect(extract(`Empresa Andina ${suffix}Acciones ColombiaReal Local1.00%`)).toEqual(['Empresa Andina']);
+    });
+
+    it.each(['Ishares', 'Repsa', 'Grupo Repsa', 'Fondos S A Andinos'])('should not remove letters that are not a legal suffix from "%s"', name => {
+        expect(extract(`${name}Acciones ColombiaReal Local1.00%`)).toEqual([name]);
+    });
+
+    it('should omit repeated names keeping the order of first appearance', () => {
+        expect(extract(
+            'Bancolombia S.A.LiquidezFinanciero Local5.00%',
+            'Ecopetrol S.A.Acciones ColombiaReal Local4.00%',
+            'Bancolombia S AAcciones ColombiaFinanciero Local3.00%',
+            'InmovalAlternativosInmobiliario Local2.00%',
+            'Ecopetrol S.A.Deuda PrivadaReal Local1.00%',
+        )).toEqual(['Bancolombia', 'Ecopetrol', 'Inmoval']);
+    });
+
+    it('should return the first 10 names without counting repeated ones', () => {
+        const names = Array.from({ length: 12 }, (_, i) => `Emisor ${String.fromCharCode(65 + i).repeat(4)}`);
+        const rows = names.flatMap(name => [
+            `${name}LiquidezFinanciero Local2.00%`,
+            `${name} S.A.Acciones ColombiaReal Local1.00%`,
+        ]);
+        expect(extract(...rows)).toEqual(names.slice(0, 10));
+    });
+
+    it('should return the exact names of a published fact sheet', () => {
+        expect(extractHoldingsFromText(PUBLISHED_TEXT)).toEqual(['Grupo Cibest', 'Banco Gnb Sudameris', 'Bancolombia']);
+    });
+});
+
 describe('hasHoldingsData', () => {
     it('should return true when the section has at least one holding row', () => {
         expect(hasHoldingsData(PUBLISHED_TEXT)).toBe(true);

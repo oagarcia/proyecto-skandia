@@ -5,7 +5,7 @@ const REQUEST_TIMEOUT_MS = 10_000;
 // Colombia first: the holdings are mostly Colombian and the US edition rarely covers them
 const EDITIONS = [
     { hl: 'es-419', gl: 'CO', ceid: 'CO:es-419' },
-    { hl: 'en', gl: 'US', ceid: 'US:en' },
+    { hl: 'en-US', gl: 'US', ceid: 'US:en' },
 ];
 
 const XML_ENTITIES: Record<string, string> = {

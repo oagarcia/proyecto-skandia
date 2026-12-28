@@ -29,7 +29,7 @@ Busca noticias recientes en el feed RSS de Google News para un query dado. Los r
 
 *Petición:*
 - MUST construir la URL con `URLSearchParams`; el parámetro `q` es el query (ya truncado) seguido de ` when:30d` (últimos 30 días)
-- MUST buscar primero en la edición de Colombia (`hl=es-419`, `gl=CO`, `ceid=CO:es-419`) y, solo si no hay noticias, en la de Estados Unidos (`hl=en`, `gl=US`, `ceid=US:en`)
+- MUST buscar primero en la edición de Colombia (`hl=es-419`, `gl=CO`, `ceid=CO:es-419`) y, solo si no hay noticias, en la de Estados Unidos (`hl=en-US`, `gl=US`, `ceid=US:en`). Con `hl=en` Google redirige, y las redirecciones se rechazan
 
 *Resultado:*
 - MUST retornar una línea por noticia, en el orden del feed: `- **Título** (Fuente, AAAA-MM-DD) [Fuente Noticia](enlace)`. La fecha es la de `<pubDate>` en UTC
@@ -90,3 +90,4 @@ Busca noticias recientes en el feed RSS de Google News para un query dado. Los r
 | 2026-12-27 | El test de truncado verifica el largo y contenido de `q` en la URL navegada (antes pasaba sin truncado) e incluye el límite exacto de 200. Sin cambios de reglas |
 | 2026-12-27 | Se reemplaza el scraping con Puppeteer por el feed RSS, porque Google bloquea la página de resultados (429). Se elimina el parámetro `browserInstance` y cada noticia lleva su enlace |
 | 2026-12-27 | El módulo pasa a llamarse `google-news`, por su fuente |
+| 2026-12-27 | La edición de Estados Unidos usa `hl=en-US`: con `hl=en` Google respondía con una redirección y la búsqueda fallaba |

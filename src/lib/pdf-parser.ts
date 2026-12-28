@@ -2,14 +2,25 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const pdf = require('pdf-parse/lib/pdf-parse.js');
 
+// Rows look like "Ecopetrol S.A.Acciones ColombiaReal Local7.44%": name, type, sector and percent, glued together.
+// The first group is greedy to cut at the last type, because a name can contain one ("... Commodity Swap Ucits Etf").
+const NAME_BEFORE_TYPE = /^(.*)(?:Acciones Colombia|Rv\. Internacional|Rf\. Internacional|Deuda Privada|Deuda Pública|Liquidez|Alternativos|Commodity|Derivados)/;
+const PERCENT = /\s*<?\s*\d+\.\d+%$/;
+// The PDF truncates some of them: "S.A. E" (S.A. E.S.P.) and "S" (S.A.)
+const LEGAL_SUFFIX = /\s+(?:S\.A\.(?:\s+E)?|S\s+A|S)$/;
+
+function parseHoldingName(row: string): string {
+    const text = row.replace(PERCENT, '');
+    const name = text.match(NAME_BEFORE_TYPE)?.[1] ?? text;
+    return name.replace(/\s+/g, ' ').trim().replace(LEGAL_SUFFIX, '');
+}
+
+export const HOLDINGS_SECTION_MARKER = "Principales inversiones del portafolio";
+
 /**
  * Pure function that extracts holding names from the raw text of a PDF.
  * Exported for testability — no I/O, no side effects.
  */
-const TYPE_KEYWORDS_REGEX = /\s*(?:Rv\. Internacional|Derivados|Liquidez|Fondo Internacional|Financiero Local).*/;
-
-export const HOLDINGS_SECTION_MARKER = "Principales inversiones del portafolio";
-
 export function extractHoldingsFromText(text: string): string[] {
     const startMarker = HOLDINGS_SECTION_MARKER;
     const startIndex = text.indexOf(startMarker);
@@ -41,11 +52,9 @@ export function extractHoldingsFromText(text: string): string[] {
             if (holdings.length >= 10) break;
 
             if (/\d+\.\d+%$/.test(line)) {
-                const cleanLine = line.replace(/\s+\d+\.\d+%$/, '');
+                const name = parseHoldingName(line);
 
-                const name = cleanLine.replace(TYPE_KEYWORDS_REGEX, '').trim();
-
-                if (name.length > 3) {
+                if (name.length > 3 && !holdings.includes(name)) {
                     holdings.push(name);
                 }
             }
