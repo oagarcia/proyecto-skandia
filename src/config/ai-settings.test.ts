@@ -9,6 +9,11 @@ describe('aiSettings configuration invariants', () => {
         }
     });
 
+    it('defaultModel must be gemini-4-hydrogen and be in allowedModels', () => {
+        expect(aiSettings.defaultModel).toBe('gemini-4-hydrogen');
+        expect(aiSettings.allowedModels).toContain('gemini-4-hydrogen');
+    });
+
     it('newsPlannerModel must be in allowedModels', () => {
         expect(aiSettings.allowedModels).toContain(aiSettings.newsPlannerModel);
     });

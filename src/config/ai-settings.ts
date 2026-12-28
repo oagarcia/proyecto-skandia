@@ -6,6 +6,8 @@ export const aiSettings = {
     // List of models that are allowed to be selected when restrictModels is true
     // Examples: 'gemini-1.5-flash', 'gemini-1.5-pro', 'gemini-1.0-pro'
     allowedModels: [
+        'gemini-4-hydrogen',
+        'gemini-4-carbon',
         'gemini-pro-latest',
         'gemini-flash-lite-latest',
         'gemini-flash-latest',
@@ -17,7 +19,7 @@ export const aiSettings = {
 
     // The model to select by default. 
     // Must be in the allowedModels list if restrictModels is true.
-    defaultModel: 'gemini-2.5-flash-lite',
+    defaultModel: 'gemini-4-hydrogen',
 
     // Fast model that plans the news searches before the analysis. Must be in the allowedModels list.
     newsPlannerModel: 'gemini-flash-lite-latest'

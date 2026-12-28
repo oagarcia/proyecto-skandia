@@ -4,7 +4,9 @@ import { closeBrowser, getBrowser } from '@/lib/browser';
 import { GoogleGenerativeAI, Part } from '@google/generative-ai';
 import { getPortfolioPdf } from '@/lib/pdf-scraper';
 import { buildPdfDataUrl } from '@/lib/portfolio-pdf-link';
-import { extractExposuresFromPdf } from '@/lib/pdf-parser';
+import { extractFactSheetFromPdf, type Exposure, type FactSheet } from '@/lib/pdf-parser';
+import { formatFactSheetReturns } from '@/lib/fact-sheet-returns';
+import { extractLinks, restoreLinks } from '@/lib/news-links';
 import { planNewsQueries } from '@/lib/news-planner';
 import { buildNewsContext } from '@/lib/news-context';
 import { stripTag } from '@/lib/prompt-safety';
@@ -22,9 +24,8 @@ const PLANNER_TIMEOUT_MS = 10_000;
 const ANALYSIS_TIMEOUT_MS = 200_000;
 
 /** Returns '' on any failure: the analysis continues without news. */
-async function fetchGoogleNews(portfolioName: string, pdfBase64: string | null, genAI: GoogleGenerativeAI): Promise<string> {
+async function fetchGoogleNews(portfolioName: string, exposures: Exposure[], genAI: GoogleGenerativeAI): Promise<string> {
     try {
-        const exposures = pdfBase64 ? await extractExposuresFromPdf(Buffer.from(pdfBase64, 'base64')) : [];
         const queries = await planNewsQueries({ portfolioName, exposures }, async prompt => {
             const model = genAI.getGenerativeModel({ model: aiSettings.newsPlannerModel }, { timeout: PLANNER_TIMEOUT_MS });
             return (await model.generateContent(prompt)).response.text();
@@ -35,6 +36,14 @@ async function fetchGoogleNews(portfolioName: string, pdfBase64: string | null, 
         console.error('[Analyze API] Error fetching news:', error);
         return '';
     }
+}
+
+/** Puts the verified returns under the title of section 2, or at the start if the model did not write it. */
+function insertReturns(analysis: string, returnsText: string): string {
+    const heading = analysis.match(/^[ \t]*#{1,6}[ \t]*\**[ \t]*2\..*$/m);
+    if (heading?.index === undefined) return `${returnsText}\n\n${analysis}`;
+    const end = heading.index + heading[0].length;
+    return `${analysis.slice(0, end)}\n\n${returnsText}\n${analysis.slice(end)}`;
 }
 
 export async function POST(request: Request) {
@@ -100,17 +109,23 @@ export async function POST(request: Request) {
         // --- AWAIT RESULTS ---
         // The PDF comes first: its holdings decide which news to search for
         const { pdfBase64 } = await pdfPromise;
+        const { exposures, returns }: FactSheet = pdfBase64
+            ? await extractFactSheetFromPdf(Buffer.from(pdfBase64, 'base64'))
+            : { exposures: [], returns: null };
+        const returnsText = returns ? formatFactSheetReturns(returns) : '';
 
         const [yahooNews, googleNews] = await Promise.all([
             yahooPromise,
-            fetchGoogleNews(portfolio.name, pdfBase64, genAI),
+            fetchGoogleNews(portfolio.name, exposures, genAI),
         ]);
         const newsContext = [googleNews, yahooNews].filter(Boolean).join('\n\n');
         console.log(`[Analyze API] News fetched (Google: ${googleNews.length}, Yahoo: ${yahooNews.length})`);
 
         // 🛡️ SENTINEL: Mitigate Indirect Prompt Injection
         // Untrusted news cannot close the <noticias_externas> tag that isolates them in the prompt.
-        const sanitizedNewsContext = stripTag(newsContext, 'noticias_externas');
+        // It runs again after extractLinks, because removing a link could form the tag.
+        const { text: newsText, links } = extractLinks(stripTag(newsContext, 'noticias_externas'));
+        const sanitizedNewsContext = stripTag(newsText, 'noticias_externas');
 
         let prompt = `
       Actúa como un analista financiero senior. Analiza el siguiente portafolio de inversión de Skandia Colombia:
@@ -150,6 +165,13 @@ Cómo leer las rentabilidades:
             prompt += `\n\n(Nota: No se pudo recuperar la ficha técnica en PDF.Por favor analiza basándote solo en los datos de resumen proporcionados.)`;
         }
 
+        if (returnsText) {
+            prompt += `\n\nDATOS VERIFICADOS. Son correctos y tienen prioridad sobre tu lectura de la tabla del PDF:
+${returnsText}
+
+La app mostrará estos datos debajo del título de la sección 2: no los repitas ahí, interprétalos. Tus afirmaciones sobre rentabilidad y benchmark, también en el veredicto, deben coincidir con ellos.`;
+        }
+
         prompt += `
       Por favor proporciona un reporte completo en markdown estructurado de la siguiente manera:
 
@@ -181,16 +203,17 @@ Cómo leer las rentabilidades:
       - Por cada noticia escribe:
         - El título en negrita y su fecha
         - Inversión afectada: nombre y peso en el portafolio
-        - Efecto: Positivo, Negativo o Neutro, y por qué
-        - El enlace de la fuente tal como aparece en el contexto, con el formato [Fuente Noticia](url)
-      - Algunas noticias solo traen el titular. NO inventes causas, cifras ni detalles que no estén en el texto de la noticia; si el titular no permite saber el efecto, dilo.
+        - Efecto: Positivo o Negativo, y por qué. Descarta las noticias neutras o sin un efecto claro.
+        - Los datos negativos que traiga la noticia (por ejemplo, más provisiones o menores márgenes), aunque su efecto general sea positivo
+        - Su identificador, tal como aparece en el contexto: [N1]. La app lo convierte en el enlace. NO escribas URLs.
+      - Algunas noticias solo traen el titular. NO inventes causas, cifras ni detalles que no estén en el texto de la noticia; si el titular no permite saber el efecto, descarta la noticia.
       - NO cites noticias que no estén en el contexto.
       - Si ninguna noticia es relevante, escribe exactamente: "No se encontraron noticias recientes que afecten a este portafolio." No la reemplaces por un análisis de mercado general.
 
       ## 6. Veredicto
       Empieza con una sola recomendación en negrita para un inversor a largo plazo: Comprar, Mantener o Vender. Después incluye:
       - Razones: rentabilidad, riesgo y composición.
-      - Noticias que influyeron: máximo 4, solo las de efecto Positivo o Negativo que de verdad pesen en la recomendación. Por cada una, su título, la única opción que apoya (Comprar, Mantener o Vender) y por qué. Evalúa cada noticia por sí misma: puede apoyar una opción distinta a tu recomendación. No incluyas las neutras.
+      - Noticias que influyeron: máximo 4, solo las de efecto Positivo o Negativo que de verdad pesen en la recomendación. Por cada una, su título, la única opción que apoya (Comprar, Mantener o Vender) y por qué. Evalúa cada noticia por sí misma: puede apoyar una opción distinta a tu recomendación.
       - Conclusión de las noticias en conjunto. Escribe exactamente una de estas frases y explica por qué: "Las noticias refuerzan lo que muestran los datos.", "Las noticias debilitan lo que muestran los datos." o "Las noticias no cambian lo que muestran los datos."
       - Da más importancia a las noticias que afectan a inversiones con más peso, y no cambies una recomendación de largo plazo por un movimiento de pocos días.
       - Si ninguna influyó, escribe exactamente: "Ninguna noticia influyó en este veredicto."
@@ -227,10 +250,11 @@ Cómo leer las rentabilidades:
             });
 
             const winner = await Promise.any(generatePromises);
+            const analysis = restoreLinks(winner.text, links);
 
             return NextResponse.json({
                 success: true,
-                analysis: winner.text,
+                analysis: returnsText ? insertReturns(analysis, returnsText) : analysis,
                 modelUsed: winner.modelName,
                 pdfUrl: pdfBase64 ? buildPdfDataUrl(pdfBase64) : null // base64 embeded pdf
             });

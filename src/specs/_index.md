@@ -17,6 +17,8 @@ Estado de cobertura de Specification-Driven Development en el proyecto Skandia I
 | `browser.ts` | [browser.spec.md](lib/browser.spec.md) | ACTIVE | `browser.test.ts` (solo `closeBrowser`) | parcial |
 | `google-news.ts` | [google-news.spec.md](lib/google-news.spec.md) | ACTIVE | `google-news.test.ts` | 100% |
 | `news-planner.ts` | [news-planner.spec.md](lib/news-planner.spec.md) | ACTIVE | `news-planner.test.ts` | 100% |
+| `fact-sheet-returns.ts` | [fact-sheet-returns.spec.md](lib/fact-sheet-returns.spec.md) | ACTIVE | `fact-sheet-returns.test.ts` | 100% |
+| `news-links.ts` | [news-links.spec.md](lib/news-links.spec.md) | ACTIVE | `news-links.test.ts` | 100% |
 | `timeout.ts` | [timeout.spec.md](lib/timeout.spec.md) | ACTIVE | `timeout.test.ts` | 100% |
 | `prompt-safety.ts` | [prompt-safety.spec.md](lib/prompt-safety.spec.md) | ACTIVE | `prompt-safety.test.ts` | 100% |
 | `news-context.ts` | [news-context.spec.md](lib/news-context.spec.md) | ACTIVE | `news-context.test.ts` | 100% |

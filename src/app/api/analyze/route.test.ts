@@ -1,5 +1,5 @@
 // @spec src/specs/api/analyze-route.spec.md
-// Cubre la "Lógica de noticias", los "Límites de tiempo", las "Rentabilidades en el prompt" y las "Instrucciones de noticias y veredicto". Todas las dependencias externas están simuladas.
+// Cubre la "Lógica de noticias", los "Datos verificados en la respuesta", los "Límites de tiempo", las "Rentabilidades en el prompt" y las "Instrucciones de noticias y veredicto". Todas las dependencias externas están simuladas.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 interface GeminiCall { apiKey: string; params: { model: string }; options?: { timeout?: number }; contents: unknown }
@@ -21,7 +21,7 @@ vi.mock('@google/generative-ai', () => ({
 }));
 vi.mock('@/lib/browser', () => ({ getBrowser: vi.fn(), closeBrowser: vi.fn() }));
 vi.mock('@/lib/pdf-scraper', () => ({ getPortfolioPdf: vi.fn() }));
-vi.mock('@/lib/pdf-parser', () => ({ extractExposuresFromPdf: vi.fn() }));
+vi.mock('@/lib/pdf-parser', () => ({ extractFactSheetFromPdf: vi.fn() }));
 vi.mock('@/lib/news-planner', () => ({ planNewsQueries: vi.fn() }));
 vi.mock('@/lib/news-context', () => ({ buildNewsContext: vi.fn() }));
 vi.mock('@/lib/yahoo-finance', () => ({
@@ -32,9 +32,10 @@ vi.mock('@/lib/yahoo-finance', () => ({
 import { maxDuration, POST } from './route';
 import { aiSettings } from '@/config/ai-settings';
 import { closeBrowser, getBrowser } from '@/lib/browser';
+import { formatFactSheetReturns, type FactSheetReturns } from '@/lib/fact-sheet-returns';
 import { buildNewsContext } from '@/lib/news-context';
 import { planNewsQueries, type NewsQuery } from '@/lib/news-planner';
-import { extractExposuresFromPdf } from '@/lib/pdf-parser';
+import { extractFactSheetFromPdf } from '@/lib/pdf-parser';
 import { getPortfolioPdf } from '@/lib/pdf-scraper';
 import { fetchYahooFinanceDataForSymbols } from '@/lib/yahoo-finance';
 
@@ -45,6 +46,12 @@ const EXPOSURES = [{ name: 'Grupo Cibest', type: 'Acciones Colombia', sector: 'F
 const QUERIES: NewsQuery[] = [{ topic: 'Grupo Cibest', query: 'Grupo Cibest resultados', edition: 'CO', weight: 93.5 }];
 const GOOGLE_NEWS = '### Grupo Cibest (93.5% del portafolio)\n- **Titular de Google News** (Fuente, 2026-12-23)';
 const YAHOO_NEWS = 'CIB precio 45.10 Titular de Yahoo';
+const GOOGLE_URL = 'https://news.google.com/rss/articles/CBMiAAA?oc=5';
+const YAHOO_URL = 'https://finance.yahoo.com/quote/CIB/';
+const RETURNS: FactSheetReturns = {
+    cutoff: '2026-11-30',
+    periods: [{ period: 'Mes', annualized: -10.47, actual: -0.9, benchmarkAnnualized: 2.81, benchmarkActual: 0.23 }],
+};
 const failure = () => new Error('ECONNREFUSED 10.0.0.5');
 
 // Una IP por petición: el archivo hace más peticiones por minuto de las que permite el rate limit
@@ -102,10 +109,10 @@ beforeEach(() => {
     vi.mocked(getBrowser).mockResolvedValue({ close: vi.fn().mockResolvedValue(undefined) } as never);
     vi.mocked(closeBrowser).mockResolvedValue(undefined);
     vi.mocked(getPortfolioPdf).mockResolvedValue({ pdfBase64: PDF.toString('base64'), pdfUrl: null });
-    vi.mocked(extractExposuresFromPdf).mockResolvedValue(EXPOSURES);
+    vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: EXPOSURES, returns: RETURNS });
     vi.mocked(planNewsQueries).mockResolvedValue(QUERIES);
-    vi.mocked(buildNewsContext).mockResolvedValue(GOOGLE_NEWS);
-    vi.mocked(fetchYahooFinanceDataForSymbols).mockResolvedValue(YAHOO_NEWS);
+    vi.mocked(buildNewsContext).mockResolvedValue(`${GOOGLE_NEWS} [Fuente Noticia](${GOOGLE_URL})`);
+    vi.mocked(fetchYahooFinanceDataForSymbols).mockResolvedValue(`${YAHOO_NEWS} [Fuente Yahoo Finance](${YAHOO_URL})`);
 });
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -113,7 +120,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 describe('POST /api/analyze - news planning', () => {
     it('should plan the news from the portfolio name and the PDF exposures', async () => {
         await analyzeAndGetPrompt();
-        expect(Buffer.compare(vi.mocked(extractExposuresFromPdf).mock.calls[0][0], PDF)).toBe(0);
+        expect(Buffer.compare(vi.mocked(extractFactSheetFromPdf).mock.calls[0][0], PDF)).toBe(0);
         expect(planNewsQueries).toHaveBeenCalledTimes(1);
         expect(vi.mocked(planNewsQueries).mock.calls[0][0]).toEqual({ portfolioName: WITH_SYMBOLS, exposures: EXPOSURES });
         expect(vi.mocked(buildNewsContext).mock.calls).toEqual([[QUERIES]]);
@@ -191,6 +198,89 @@ describe('POST /api/analyze - news sources', () => {
         expect(await analyzeAndGetPrompt()).toContain(WITH_SYMBOLS);
         expect(planNewsQueries).toHaveBeenCalled();
         expect(fetchYahooFinanceDataForSymbols).toHaveBeenCalled();
+    });
+});
+
+describe('POST /api/analyze - verified data', () => {
+    const RETURNS_TEXT = formatFactSheetReturns(RETURNS).trim();
+    const answer = (text: string) => generateContent.mockResolvedValue({ response: { text: () => text } });
+
+    async function getAnalysis(): Promise<string> {
+        const response = await post(WITH_SYMBOLS, 'gemini-2.5-flash-lite');
+        expect(response.status).toBe(200);
+        return (await response.json()).analysis;
+    }
+
+    it('should include the returns of the fact sheet in the prompt outside noticias_externas', async () => {
+        expect(removeNewsBlocks(await analyzeAndGetPrompt())).toContain(RETURNS_TEXT);
+    });
+
+    it.each([
+        '## 2. Rentabilidad', '# 2. Rentabilidad', '#### 2. Rentabilidad', '## **2. Rentabilidad**', '### **2.** Rentabilidad',
+    ])('should insert the returns right below the heading "%s"', async heading => {
+        const before = '## 1. Resumen\n\nTexto del punto 2. en medio.\n\n2. Elemento de lista';
+        const after = 'El fondo superó a su benchmark.\n\n## 2. Otra vez\n\nFinal';
+        answer(`${before}\n\n${heading}\n\n${after}`);
+        const analysis = await getAnalysis();
+        const parts = analysis.split(RETURNS_TEXT);
+        expect(parts).toHaveLength(2);
+        expect(parts[0].trim()).toBe(`${before}\n\n${heading}`);
+        expect(parts[1].trim()).toBe(after);
+        expect(parts[0]).toMatch(/\n$/);
+        expect(parts[1]).toMatch(/^\n/);
+    });
+
+    it('should insert the returns at the beginning when there is no section 2', async () => {
+        const text = '## 1. Resumen\n\n2. Elemento de lista\n\n## 12. Otra sección\n\nFinal';
+        answer(text);
+        const analysis = (await getAnalysis()).trim();
+        expect(analysis.startsWith(RETURNS_TEXT)).toBe(true);
+        expect(analysis.slice(RETURNS_TEXT.length)).toMatch(/^\n/);
+        expect(analysis.slice(RETURNS_TEXT.length).trim()).toBe(text);
+    });
+
+    it.each([
+        ['the fact sheet has no returns', () => vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: EXPOSURES, returns: null })],
+        ['there is no PDF', () => vi.mocked(getPortfolioPdf).mockResolvedValue({ pdfBase64: null, pdfUrl: null })],
+    ])('should not insert returns when %s', async (_case, arrange) => {
+        arrange();
+        const text = '## 1. Resumen\n\n## 2. Rentabilidad\n\nFinal';
+        answer(text);
+        expect((await getAnalysis()).trim()).toBe(text);
+        expect(collectText(geminiCalls.at(-1)?.contents)).not.toContain(RETURNS_TEXT);
+    });
+
+    it('should send the news without URLs and with one identifier per source', async () => {
+        const prompt = await analyzeAndGetPrompt();
+        expect(prompt).not.toContain('news.google.com');
+        expect(prompt).not.toContain('finance.yahoo.com');
+        const ids = [GOOGLE_NEWS, YAHOO_NEWS].map(news => prompt.slice(prompt.indexOf(news) + news.length).match(/^ (\[N\d+\])/)?.[1]);
+        expect(ids.toSorted()).toEqual(['[N1]', '[N2]']);
+    });
+
+    it.each([
+        ['the chosen model', 'gemini-2.5-flash-lite'],
+        ['the automatic selection', undefined],
+    ])('should restore the links and insert the returns with %s', async (_case, model) => {
+        // El modelo cita cada noticia con el identificador que recibió junto a ella
+        generateContent.mockImplementation(async (contents: unknown) => {
+            const prompt = collectText(contents);
+            const idOf = (news: string) => prompt.slice(prompt.indexOf(news) + news.length).match(/^ (\[N\d+\])/)?.[1];
+            return { response: { text: () => `## 2. Rentabilidad\n\nGoogle ${idOf(GOOGLE_NEWS)}\nYahoo ${idOf(YAHOO_NEWS)}` } };
+        });
+        const response = await post(WITH_SYMBOLS, model);
+        expect(response.status).toBe(200);
+        const { analysis } = await response.json();
+        expect(analysis).toContain(`Google [Fuente Noticia](${GOOGLE_URL})`);
+        expect(analysis).toContain(`Yahoo [Fuente Noticia](${YAHOO_URL})`);
+        expect(analysis).toContain(RETURNS_TEXT);
+    });
+
+    it('should remove the links that the model writes', async () => {
+        answer('## 2. Rentabilidad\n\nAntes [mira aquí](https://evil.com/a) ![dato](https://evil.com/b.png) después');
+        const analysis = await getAnalysis();
+        expect(analysis).toContain('Antes mira aquí dato después');
+        expect(analysis).not.toContain('evil.com');
     });
 });
 
@@ -304,7 +394,7 @@ describe('POST /api/analyze - news and verdict instructions', () => {
     const NO_INFLUENCE = 'Ninguna noticia influyó en este veredicto.';
 
     it.each([
-        'Positivo', 'Negativo', 'Neutro', '[Fuente Noticia](url)', 'Comprar', 'Mantener', 'Vender', NO_NEWS, NO_INFLUENCE,
+        'Positivo', 'Negativo', '[N1]', 'Comprar', 'Mantener', 'Vender', NO_NEWS, NO_INFLUENCE,
         'Las noticias refuerzan lo que muestran los datos.',
         'Las noticias debilitan lo que muestran los datos.',
         'Las noticias no cambian lo que muestran los datos.',
