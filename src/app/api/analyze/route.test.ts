@@ -32,7 +32,7 @@ vi.mock('@/lib/yahoo-finance', () => ({
 import { maxDuration, POST } from './route';
 import { aiSettings } from '@/config/ai-settings';
 import { closeBrowser, getBrowser } from '@/lib/browser';
-import { formatFactSheetReturns, type FactSheetReturns } from '@/lib/fact-sheet-returns';
+import { formatFactSheetReturns, formatFactSheetRisk, type FactSheetReturns, type PeriodRisk } from '@/lib/fact-sheet-returns';
 import { buildNewsContext } from '@/lib/news-context';
 import { planNewsQueries, type NewsQuery } from '@/lib/news-planner';
 import { extractFactSheetFromPdf } from '@/lib/pdf-parser';
@@ -44,7 +44,7 @@ const WITH_SYMBOLS = 'FPV Acciones Grupo Cibest';
 const PDF = Buffer.from('%PDF-1.4 ficha');
 const EXPOSURES = [{ name: 'Grupo Cibest', type: 'Acciones Colombia', sector: 'Financiero Local', weight: 93.5 }];
 const QUERIES: NewsQuery[] = [{ topic: 'Grupo Cibest', query: 'Grupo Cibest resultados', edition: 'CO', weight: 93.5 }];
-const GOOGLE_NEWS = '### Grupo Cibest (93.5% del portafolio)\n- **Titular de Google News** (Fuente, 2026-12-23)';
+const GOOGLE_NEWS = '### Grupo Cibest (93.5% del portafolio)\n- **Titular de Google News** (Fuente, 2026-12-23, solo titular)';
 const YAHOO_NEWS = 'CIB precio 45.10 Titular de Yahoo';
 const GOOGLE_URL = 'https://news.google.com/rss/articles/CBMiAAA?oc=5';
 const YAHOO_URL = 'https://finance.yahoo.com/quote/CIB/';
@@ -52,6 +52,7 @@ const RETURNS: FactSheetReturns = {
     cutoff: '2026-11-30',
     periods: [{ period: 'Mes', annualized: -10.47, actual: -0.9, benchmarkAnnualized: 2.81, benchmarkActual: 0.23 }],
 };
+const RISK: PeriodRisk[] = [{ period: '1 año', volatility: 30.25, ratio: 1.08, benchmarkVolatility: 39.43, benchmarkRatio: 1.15 }];
 const failure = () => new Error('ECONNREFUSED 10.0.0.5');
 
 // Una IP por petición: el archivo hace más peticiones por minuto de las que permite el rate limit
@@ -109,7 +110,7 @@ beforeEach(() => {
     vi.mocked(getBrowser).mockResolvedValue({ close: vi.fn().mockResolvedValue(undefined) } as never);
     vi.mocked(closeBrowser).mockResolvedValue(undefined);
     vi.mocked(getPortfolioPdf).mockResolvedValue({ pdfBase64: PDF.toString('base64'), pdfUrl: null });
-    vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: EXPOSURES, returns: RETURNS });
+    vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: EXPOSURES, returns: RETURNS, risk: [] });
     vi.mocked(planNewsQueries).mockResolvedValue(QUERIES);
     vi.mocked(buildNewsContext).mockResolvedValue(`${GOOGLE_NEWS} [Fuente Noticia](${GOOGLE_URL})`);
     vi.mocked(fetchYahooFinanceDataForSymbols).mockResolvedValue(`${YAHOO_NEWS} [Fuente Yahoo Finance](${YAHOO_URL})`);
@@ -240,7 +241,7 @@ describe('POST /api/analyze - verified data', () => {
     });
 
     it.each([
-        ['the fact sheet has no returns', () => vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: EXPOSURES, returns: null })],
+        ['the fact sheet has no returns', () => vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: EXPOSURES, returns: null, risk: [] })],
         ['there is no PDF', () => vi.mocked(getPortfolioPdf).mockResolvedValue({ pdfBase64: null, pdfUrl: null })],
     ])('should not insert returns when %s', async (_case, arrange) => {
         arrange();
@@ -248,6 +249,68 @@ describe('POST /api/analyze - verified data', () => {
         answer(text);
         expect((await getAnalysis()).trim()).toBe(text);
         expect(collectText(geminiCalls.at(-1)?.contents)).not.toContain(RETURNS_TEXT);
+    });
+
+    describe('risk', () => {
+        // Dentro del test: si falta la función, el resto del archivo se puede ejecutar
+        const riskText = () => formatFactSheetRisk(RISK).trim();
+        const mockFactSheet = (returns: FactSheetReturns | null, risk: PeriodRisk[]) =>
+            vi.mocked(extractFactSheetFromPdf).mockResolvedValue({ exposures: EXPOSURES, returns, risk });
+
+        /** Comprueba que el análisis contiene estos bloques, en orden, separados solo por saltos de línea. */
+        const expectBlocks = (analysis: string, blocks: string[]) => {
+            let rest = analysis.trim();
+            blocks.forEach((block, index) => {
+                if (index > 0) expect(rest).toMatch(/^\n/);
+                rest = rest.trimStart();
+                expect(rest.slice(0, block.length)).toBe(block);
+                rest = rest.slice(block.length);
+            });
+            expect(rest).toBe('');
+        };
+
+        beforeEach(() => { mockFactSheet(RETURNS, RISK); });
+
+        it('should include the risk of the fact sheet in the prompt outside noticias_externas', async () => {
+            const outside = removeNewsBlocks(await analyzeAndGetPrompt());
+            expect(outside).toContain(riskText());
+            expect(outside).toContain(RETURNS_TEXT);
+        });
+
+        it.each([
+            '## 3. Riesgo', '# 3. Riesgo', '#### 3. Riesgo', '## **3. Riesgo**', '### **3.** Riesgo',
+        ])('should insert the risk right below the heading "%s"', async heading => {
+            const section2 = 'Texto del punto 3. en medio.\n\n3. Elemento de lista\n\n## 13. Otra';
+            const after = 'Riesgo alto.\n\n## 3. Otra vez\n\nFinal';
+            answer(`## 2. Rentabilidad\n\n${section2}\n\n${heading}\n\n${after}`);
+            expectBlocks(await getAnalysis(), ['## 2. Rentabilidad', RETURNS_TEXT, section2, heading, riskText(), after]);
+        });
+
+        it('should insert the returns and then the risk at the beginning when there are no headings', async () => {
+            const text = 'Resumen sin secciones.\n\nFinal';
+            answer(text);
+            expectBlocks(await getAnalysis(), [RETURNS_TEXT, riskText(), text]);
+        });
+
+        it('should insert at the beginning only the text whose heading is missing', async () => {
+            answer('## 2. Rentabilidad\n\nFinal');
+            expectBlocks(await getAnalysis(), [riskText(), '## 2. Rentabilidad', RETURNS_TEXT, 'Final']);
+            answer('## 3. Riesgo\n\nFinal');
+            expectBlocks(await getAnalysis(), [RETURNS_TEXT, '## 3. Riesgo', riskText(), 'Final']);
+        });
+
+        it('should insert the risk when the fact sheet has no returns', async () => {
+            mockFactSheet(null, RISK);
+            answer('## 2. Rentabilidad\n\nTexto\n\n## 3. Riesgo\n\nFinal');
+            expectBlocks(await getAnalysis(), ['## 2. Rentabilidad\n\nTexto\n\n## 3. Riesgo', riskText(), 'Final']);
+        });
+
+        it('should not add anything when there is no risk', async () => {
+            mockFactSheet(RETURNS, []);
+            answer('## 2. Rentabilidad\n\nTexto\n\n## 3. Riesgo\n\nFinal');
+            expectBlocks(await getAnalysis(), ['## 2. Rentabilidad', RETURNS_TEXT, 'Texto\n\n## 3. Riesgo\n\nFinal']);
+            expect(collectText(geminiCalls.at(-1)?.contents)).not.toContain('**Riesgo frente al benchmark**');
+        });
     });
 
     it('should send the news without URLs and with one identifier per source', async () => {
@@ -394,7 +457,7 @@ describe('POST /api/analyze - news and verdict instructions', () => {
     const NO_INFLUENCE = 'Ninguna noticia influyó en este veredicto.';
 
     it.each([
-        'Positivo', 'Negativo', '[N1]', 'Comprar', 'Mantener', 'Vender', NO_NEWS, NO_INFLUENCE,
+        'Positivo', 'Negativo', '[N1]', 'solo titular', 'Comprar', 'Mantener', 'Vender', NO_NEWS, NO_INFLUENCE,
         'Las noticias refuerzan lo que muestran los datos.',
         'Las noticias debilitan lo que muestran los datos.',
         'Las noticias no cambian lo que muestran los datos.',

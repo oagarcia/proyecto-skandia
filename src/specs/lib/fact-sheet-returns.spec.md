@@ -61,6 +61,49 @@ Año corrido29.72%38.04%                       Año corrido--
 - MUST terminar con la línea `- Sin benchmark en la ficha.` si ningún periodo lo tiene
 - MUST usar coma decimal y siempre 2 decimales
 
+### `parseFactSheetRisk(text: string): PeriodRisk[]`
+
+**Descripción:** Relación entre rentabilidad y volatilidad de los periodos de un año o más, del portafolio y de su benchmark. No es el índice de Sharpe: la ficha no trae la tasa libre de riesgo.
+
+```typescript
+interface PeriodRisk {
+    period: '1 año' | '5 años';
+    volatility: number;            // en porcentaje: 30.25
+    ratio: number;                 // rentabilidad efectiva anual / volatilidad, 2 decimales: 1.08
+    benchmarkVolatility: number;
+    benchmarkRatio: number;
+}
+```
+
+La tabla de volatilidad tiene la misma forma que la de rentabilidad, y algunos valores vienen como `< 0.01%`:
+
+```
+Volatilidad histórica del portafolio
+PortafolioBenchmark
+Mes27.40%34.79%
+Trimestre25.66%32.27%
+1 año30.25%39.43%
+5 años27.81%36.11%
+Año corrido31.08%40.50%
+Inversiones del portafolio
+```
+
+**Postcondiciones:**
+- MUST retornar los periodos en el orden `1 año`, `5 años`. Con las dos tablas reales de esta spec: 1.08 y 1.15 a 1 año; 0.92 y 0.92 a 5 años
+- MUST omitir un periodo si falta la rentabilidad o la volatilidad, del portafolio o del benchmark
+- MUST omitir un periodo si alguna rentabilidad es 0 o negativa, porque entonces más volatilidad mejoraría la relación, o si alguna volatilidad es 0 o viene como `< 0.01%`
+- MUST omitir un periodo si una volatilidad es más de 3 veces la otra: el benchmark no tiene un riesgo comparable. En las 109 fichas de noviembre de 2026 los comparables difieren hasta 2,1 veces, y los que se comportan como efectivo desde 4,5 (FPV Skandia Oportuno: 14.09% y 0.21%, relaciones 0.61 y 40.9)
+- MUST leer la volatilidad solo de su tabla, que repite los nombres de los periodos
+- MUST retornar `[]` si no existe alguna de las dos tablas. No necesita la fecha de corte
+
+### `formatFactSheetRisk(risk: PeriodRisk[]): string`
+
+**Postcondiciones:**
+- MUST retornar `''` si `risk` está vacío
+- MUST empezar con `**Riesgo frente al benchmark** (rentabilidad efectiva anual dividida por volatilidad, según la ficha; más alto es mejor):` y una línea en blanco
+- MUST escribir una línea por periodo: `- **1 año:** relación 1,08, con volatilidad de 30,25%. Benchmark: 1,15, con volatilidad de 39,43%. **Peor que el benchmark**`, o `**Mejor que el benchmark**`, o `**Igual al benchmark**` si las dos relaciones son iguales
+- MUST usar coma decimal y siempre 2 decimales
+
 ---
 
 ## Test Coverage
@@ -77,6 +120,15 @@ Año corrido29.72%38.04%                       Año corrido--
 | format: comparación con el benchmark entre valores del mismo tipo | `src/lib/fact-sheet-returns.test.ts` | `"should write the header, a blank line and one line per period with its benchmark"`, `"should say that the portfolio is above the benchmark comparing %s values"`, `"should say that the portfolio is equal to the benchmark when the difference is 0"` | COVERED |
 | format: `- Sin benchmark en la ficha.` si ningún periodo lo tiene | `src/lib/fact-sheet-returns.test.ts` | `"should end with a notice when no period has benchmark"`, `"should not add the notice when only some periods have benchmark"` | COVERED |
 | format: coma decimal y 2 decimales | `src/lib/fact-sheet-returns.test.ts` | `"should write the header, a blank line and one line per period with its benchmark"`, `"should not add the notice when only some periods have benchmark"` | COVERED |
+| risk: orden `1 año`, `5 años` y relaciones de las tablas reales | `src/lib/fact-sheet-returns.test.ts` | `"should calculate the ratios of the two real tables"`, `"should return 1 year before 5 years whatever the order of the rows"` | COVERED |
+| risk: MUST omitir un periodo sin rentabilidad o volatilidad, del portafolio o del benchmark | `src/lib/fact-sheet-returns.test.ts` | `"should omit only the period where %s"`, `"should return an empty array for a fact sheet without benchmark"` | COVERED |
+| risk: MUST omitir un periodo con rentabilidad 0 o negativa, o volatilidad 0 o `< 0.01%` | `src/lib/fact-sheet-returns.test.ts` | `"should omit only the period where %s"` | COVERED |
+| risk: MUST omitir un periodo si una volatilidad es más de 3 veces la otra | `src/lib/fact-sheet-returns.test.ts` | `"should omit only the period where %s"`, `"should keep a period whose volatilities differ exactly 3 times (%d and %d)"` | COVERED |
+| risk: MUST leer la volatilidad solo de su tabla | `src/lib/fact-sheet-returns.test.ts` | `"should calculate the ratios of the two real tables"`, `"should omit only the period where %s"`, `"should return an empty array without %s"` | COVERED |
+| risk: MUST retornar `[]` sin alguna de las dos tablas | `src/lib/fact-sheet-returns.test.ts` | `"should return an empty array without %s"` | COVERED |
+| format risk: MUST retornar `''` si está vacío | `src/lib/fact-sheet-returns.test.ts` | `"should return an empty string without periods"` | COVERED |
+| format risk: encabezado, línea en blanco y una línea por periodo, con su comparación | `src/lib/fact-sheet-returns.test.ts` | `"should write the header, a blank line and one line per period with its risk"`, `"should say that the portfolio is better than the benchmark, with 2 decimals"` | COVERED |
+| format risk: coma decimal y 2 decimales | `src/lib/fact-sheet-returns.test.ts` | `"should say that the portfolio is better than the benchmark, with 2 decimals"` | COVERED |
 
 ---
 
@@ -85,3 +137,4 @@ Año corrido29.72%38.04%                       Año corrido--
 | Fecha | Cambio |
 |-------|--------|
 | 2026-12-27 | Spec inicial creada |
+| 2026-12-27 | Se agrega la relación entre rentabilidad y volatilidad: un modelo concluyó que el fondo era peor que su benchmark ajustado por riesgo, y a 5 años son iguales |

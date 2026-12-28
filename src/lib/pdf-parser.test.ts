@@ -279,15 +279,27 @@ describe('extractFactSheetFromPdf', () => {
                     { period: '1 año', annualized: 32.52, actual: null, benchmarkAnnualized: null, benchmarkActual: null },
                 ],
             },
+            risk: [],
         });
     });
 
+    it('should return the risk of the PDF text', async () => {
+        const pdf = createPdf([
+            'Noviembre 30 de 2026', 'Rentabilidad histórica del portafolio*', 'PortafolioBenchmark', '1 año32.52%45.23%', '5 años25.66%33.30%',
+            'Volatilidad histórica del portafolio', 'PortafolioBenchmark', '1 año30.25%39.43%', '5 años27.81%< 0.01%', ...HOLDINGS,
+        ]);
+        const factSheet = await extractFactSheetFromPdf(pdf);
+        expect(factSheet.exposures).toEqual(EXPOSURES);
+        expect(factSheet.returns?.periods.map(period => period.annualized)).toEqual([32.52, 25.66]);
+        expect(factSheet.risk).toEqual([{ period: '1 año', volatility: 30.25, ratio: 1.08, benchmarkVolatility: 39.43, benchmarkRatio: 1.15 }]);
+    });
+
     it('should keep the exposures when the PDF has no returns', async () => {
-        await expect(extractFactSheetFromPdf(createPdf(HOLDINGS))).resolves.toEqual({ exposures: EXPOSURES, returns: null });
+        await expect(extractFactSheetFromPdf(createPdf(HOLDINGS))).resolves.toEqual({ exposures: EXPOSURES, returns: null, risk: [] });
     });
 
     it.each([['a corrupt', 'not a pdf'], ['an empty', '']])('should return an empty fact sheet for %s PDF without throwing', async (_case, content) => {
-        await expect(extractFactSheetFromPdf(Buffer.from(content))).resolves.toEqual({ exposures: [], returns: null });
+        await expect(extractFactSheetFromPdf(Buffer.from(content))).resolves.toEqual({ exposures: [], returns: null, risk: [] });
     });
 });
 
