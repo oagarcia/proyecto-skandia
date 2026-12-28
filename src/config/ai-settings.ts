@@ -17,5 +17,8 @@ export const aiSettings = {
 
     // The model to select by default. 
     // Must be in the allowedModels list if restrictModels is true.
-    defaultModel: 'gemini-2.5-flash-lite'
+    defaultModel: 'gemini-2.5-flash-lite',
+
+    // Fast model that plans the news searches before the analysis. Must be in the allowedModels list.
+    newsPlannerModel: 'gemini-flash-lite-latest'
 };

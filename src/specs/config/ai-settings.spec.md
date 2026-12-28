@@ -2,7 +2,7 @@
 
 **Archivo:** `src/config/ai-settings.ts`
 **Creada:** 2026-04-14
-**Última revisión:** 2026-12-14
+**Última revisión:** 2026-12-27
 **Estado:** ACTIVE
 
 ## Propósito
@@ -18,6 +18,7 @@ const aiSettings = {
     restrictModels: boolean,
     allowedModels: string[],
     defaultModel: string,
+    newsPlannerModel: string, // modelo rápido que planea las búsquedas de noticias
 }
 ```
 
@@ -27,6 +28,7 @@ const aiSettings = {
 ## Invariantes
 
 - MUST: Si `restrictModels === true`, entonces `defaultModel` DEBE estar en `allowedModels`. De lo contrario, la UI no podría seleccionar el modelo por defecto.
+- MUST: `newsPlannerModel` DEBE estar en `allowedModels`, para respetar la lista cuando `restrictModels === true`.
 - SHOULD: `allowedModels` debe contener al menos un modelo para que la aplicación funcione.
 - SHOULD: Todos los modelos en `allowedModels` deben ser IDs válidos de Google Gemini (no se valida automáticamente en runtime).
 
@@ -37,6 +39,7 @@ const aiSettings = {
 | Regla | Archivo de test | Nombre del test | Estado |
 |-------|-----------------|-----------------|--------|
 | MUST defaultModel en allowedModels cuando restrictModels:true | `src/config/ai-settings.test.ts` | `"defaultModel must be in allowedModels when restrictModels is true"` | COVERED |
+| MUST newsPlannerModel en allowedModels | `src/config/ai-settings.test.ts` | `"newsPlannerModel must be in allowedModels"` | COVERED |
 | SHOULD allowedModels no vacío | `src/config/ai-settings.test.ts` | `"allowedModels must not be empty"` | COVERED |
 
 ---
@@ -47,3 +50,4 @@ const aiSettings = {
 |-------|--------|
 | 2026-04-14 | Spec inicial creada |
 | 2026-12-14 | `restrictModels` ahora aplica también en el servidor (`validateModel`), no solo en el dropdown |
+| 2026-12-27 | Se agrega `newsPlannerModel` |

@@ -1,9 +1,11 @@
 // @spec src/specs/lib/pdf-parser.spec.md
 import { describe, it, expect } from 'vitest';
-import { extractHoldingsFromText, hasHoldingsData, pdfHasHoldingsData } from './pdf-parser';
+import {
+    extractExposuresFromPdf, extractExposuresFromText, extractHoldingsFromText, hasHoldingsData, pdfHasHoldingsData,
+} from './pdf-parser';
 
 // Tests de la lógica pura de parseo de texto (sin I/O de PDF)
-// extractHoldingsFromPdf solo añade la capa de I/O sobre esta función
+// Las funciones FromPdf solo añaden la capa de I/O
 
 const SECTION_HEADER = 'Principales inversiones del portafolio';
 
@@ -165,6 +167,109 @@ describe('extractHoldingsFromText - issuer name', () => {
 
     it('should return the exact names of a published fact sheet', () => {
         expect(extractHoldingsFromText(PUBLISHED_TEXT)).toEqual(['Grupo Cibest', 'Banco Gnb Sudameris', 'Bancolombia']);
+    });
+});
+
+describe('extractExposuresFromText', () => {
+    const extract = (...lines: string[]) => extractExposuresFromText(makePdfText(lines));
+
+    it.each([
+        ['Grupo Cibest S AAcciones ColombiaFinanciero Local35.50%', 'Grupo Cibest', 'Acciones Colombia', 'Financiero Local', 35.5],
+        ['Ecopetrol S.A.Acciones ColombiaReal Local7.44%', 'Ecopetrol', 'Acciones Colombia', 'Real Local', 7.44],
+        ['Interconexion Electrica S.A. EAcciones ColombiaReal Local6.88%', 'Interconexion Electrica', 'Acciones Colombia', 'Real Local', 6.88],
+        ['Empresa De Energia De Bogota SDeuda PrivadaCuasisoberano6.79%', 'Empresa De Energia De Bogota', 'Deuda Privada', 'Cuasisoberano', 6.79],
+        ['Ministerio De Hacienda Y Credito PublicoDeuda PúblicaNación99.97%', 'Ministerio De Hacienda Y Credito Publico', 'Deuda Pública', 'Nación', 99.97],
+        ['Grupo Aval LimitedRf. InternacionalReal Internacional8.14%', 'Grupo Aval Limited', 'Rf. Internacional', 'Real Internacional', 8.14],
+        ['Repsol S ARv. InternacionalEmisor Extranjero58.05%', 'Repsol', 'Rv. Internacional', 'Emisor Extranjero', 58.05],
+        ['InmovalAlternativosInmobiliario Local6.18%', 'Inmoval', 'Alternativos', 'Inmobiliario Local', 6.18],
+        ['Ishares Diversified Commodity Swap Ucits EtfCommodityFondo Internacional38.20%', 'Ishares Diversified Commodity Swap Ucits Etf', 'Commodity', 'Fondo Internacional', 38.2],
+        ['Vanguard S&P 500 Etf VooRv. InternacionalFondo Internacional39.92%', 'Vanguard S&P 500 Etf Voo', 'Rv. Internacional', 'Fondo Internacional', 39.92],
+        ['Fic Cerrado Ashmore Acciones Colombia  LatamAcciones ColombiaFondo Local3.76%', 'Fic Cerrado Ashmore Acciones Colombia Latam', 'Acciones Colombia', 'Fondo Local', 3.76],
+        ['Ecopetrol S.A. Acciones Colombia Real Local 7.44%', 'Ecopetrol', 'Acciones Colombia', 'Real Local', 7.44],
+    ])('should split name, type, sector and weight of "%s"', (row, name, type, sector, weight) => {
+        expect(extract(row)).toEqual([{ name, type, sector, weight }]);
+    });
+
+    it('should remove the trailing hyphen of the sector and keep the weight negative', () => {
+        expect(extract('Banco Davivienda S.A.DerivadosFinanciero Local-1.20%'))
+            .toEqual([{ name: 'Banco Davivienda', type: 'Derivados', sector: 'Financiero Local', weight: -1.2 }]);
+    });
+
+    it('should use weight 0 when the row says "< 0.01%"', () => {
+        expect(extract('Citibank NaLiquidezFinanciero Internacional< 0.01%'))
+            .toEqual([{ name: 'Citibank Na', type: 'Liquidez', sector: 'Financiero Internacional', weight: 0 }]);
+    });
+
+    it('should leave type and sector empty when the row has no known type', () => {
+        expect(extract('Pinebridge Global Dynamic Fund 25.00%'))
+            .toEqual([{ name: 'Pinebridge Global Dynamic Fund', type: '', sector: '', weight: 25 }]);
+    });
+
+    it('should merge rows with the same name and type in the position of the first one', () => {
+        expect(extract(
+            'Bancolombia S.A.LiquidezFinanciero Local0.10%',
+            'Ecopetrol S.A.Acciones ColombiaReal Local7.44%',
+            'Bancolombia S ALiquidezFinanciero Local0.20%',
+            'Bancolombia S.A.Acciones ColombiaFinanciero Local5.00%',
+        )).toEqual([
+            { name: 'Bancolombia', type: 'Liquidez', sector: 'Financiero Local', weight: 0.3 },
+            { name: 'Ecopetrol', type: 'Acciones Colombia', sector: 'Real Local', weight: 7.44 },
+            { name: 'Bancolombia', type: 'Acciones Colombia', sector: 'Financiero Local', weight: 5 },
+        ]);
+    });
+
+    it('should omit names of 3 characters or fewer', () => {
+        expect(extract('AbcLiquidezFinanciero Local1.00%', 'Abc S.A.LiquidezFinanciero Local1.00%', 'AbcdLiquidezFinanciero Local2.00%'))
+            .toEqual([{ name: 'Abcd', type: 'Liquidez', sector: 'Financiero Local', weight: 2 }]);
+    });
+
+    it('should return at most 10 exposures without counting merged rows', () => {
+        const names = Array.from({ length: 12 }, (_, i) => `Emisor ${String.fromCharCode(65 + i).repeat(4)}`);
+        const rows = names.flatMap(name => [`${name}LiquidezFinanciero Local2.00%`, `${name} S.A.LiquidezFinanciero Local1.00%`]);
+        const result = extract(...rows);
+        expect(result.map(exposure => exposure.name)).toEqual(names.slice(0, 10));
+        expect(result.slice(0, 9).every(exposure => exposure.weight === 3)).toBe(true);
+    });
+
+    it('should return an empty array when the section is missing', () => {
+        expect(extractExposuresFromText('Otra sección\nEcopetrol S.A.Acciones ColombiaReal Local7.44%')).toEqual([]);
+        expect(extractExposuresFromText(EMPTY_TEMPLATE_TEXT)).toEqual([]);
+    });
+});
+
+/** PDF mínimo de una página con estas líneas (solo ASCII, sin paréntesis). */
+function createPdf(lines: string[]): Buffer {
+    const stream = `BT /F1 10 Tf 14 TL 40 760 Td ${lines.map(line => `(${line}) Tj T*`).join(' ')} ET`;
+    const objects = [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+        `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ];
+    let pdf = '%PDF-1.4\n';
+    const offsets = objects.map((object, index) => {
+        const offset = pdf.length;
+        pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+        return `${String(offset).padStart(10, '0')} 00000 n \n`;
+    });
+    const start = pdf.length;
+    pdf += `xref\n0 6\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${start}\n%%EOF`;
+    // pdf-parse no lee este PDF mínimo si llega como Buffer de Node, pero sí como Uint8Array
+    return new Uint8Array(Buffer.from(pdf, 'latin1')) as Buffer;
+}
+
+describe('extractExposuresFromPdf', () => {
+    it('should return the exposures of the PDF text', async () => {
+        const pdf = createPdf([SECTION_HEADER, 'Ecopetrol S.A.Acciones ColombiaReal Local7.44%', 'Repsol S ARv. InternacionalEmisor Extranjero58.05%']);
+        await expect(extractExposuresFromPdf(pdf)).resolves.toEqual([
+            { name: 'Ecopetrol', type: 'Acciones Colombia', sector: 'Real Local', weight: 7.44 },
+            { name: 'Repsol', type: 'Rv. Internacional', sector: 'Emisor Extranjero', weight: 58.05 },
+        ]);
+    });
+
+    it.each([['a corrupt', 'not a pdf'], ['an empty', '']])('should return an empty array for %s PDF without throwing', async (_case, content) => {
+        await expect(extractExposuresFromPdf(Buffer.from(content))).resolves.toEqual([]);
     });
 });
 

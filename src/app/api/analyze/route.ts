@@ -4,12 +4,33 @@ import { getBrowser } from '@/lib/browser';
 import { GoogleGenerativeAI, Part } from '@google/generative-ai';
 import { getPortfolioPdf } from '@/lib/pdf-scraper';
 import { buildPdfDataUrl } from '@/lib/portfolio-pdf-link';
-import { searchGoogleNews } from '@/lib/google-news';
-import { extractHoldingsFromPdf } from '@/lib/pdf-parser';
+import { extractExposuresFromPdf } from '@/lib/pdf-parser';
+import { planNewsQueries } from '@/lib/news-planner';
+import { buildNewsContext } from '@/lib/news-context';
+import { stripTag } from '@/lib/prompt-safety';
+import { aiSettings } from '@/config/ai-settings';
 import { yahooFinanceResearchConfig } from '@/config/yahoo-finance-settings';
 import { fetchYahooFinanceDataForSymbols } from '@/lib/yahoo-finance';
 import { validatePortfolio, validateApiKey, validateModel } from '@/lib/validation';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
+
+const PLANNER_TIMEOUT_MS = 10_000;
+
+/** Returns '' on any failure: the analysis continues without news. */
+async function fetchGoogleNews(portfolioName: string, pdfBase64: string | null, genAI: GoogleGenerativeAI): Promise<string> {
+    try {
+        const exposures = pdfBase64 ? await extractExposuresFromPdf(Buffer.from(pdfBase64, 'base64')) : [];
+        const queries = await planNewsQueries({ portfolioName, exposures }, async prompt => {
+            const model = genAI.getGenerativeModel({ model: aiSettings.newsPlannerModel }, { timeout: PLANNER_TIMEOUT_MS });
+            return (await model.generateContent(prompt)).response.text();
+        });
+        console.log('[Analyze API] News queries:', queries);
+        return await buildNewsContext(queries);
+    } catch (error) {
+        console.error('[Analyze API] Error fetching news:', error);
+        return '';
+    }
+}
 
 export async function POST(request: Request) {
     let browser: Browser | null = null;
@@ -59,89 +80,32 @@ export async function POST(request: Request) {
         const pdfPromise = getPortfolioPdf(portfolio.name);
 
         // 2. Start Yahoo Finance Research if configured
-        let yahooPromise: Promise<string> | null = null;
+        let yahooPromise = Promise.resolve('');
         // @ts-expect-error - yahooFinanceResearchConfig type might not match exact structure but it works
         const yahooSymbols = yahooFinanceResearchConfig.portfolios[portfolio.name];
 
         if (yahooSymbols && Array.isArray(yahooSymbols) && yahooSymbols.length > 0) {
             console.log(`[Analyze API] Yahoo Finance configuration found for ${portfolio.name}:`, yahooSymbols);
-            yahooPromise = fetchYahooFinanceDataForSymbols(yahooSymbols, browser || undefined);
+            yahooPromise = fetchYahooFinanceDataForSymbols(yahooSymbols, browser || undefined).catch(error => {
+                console.error('[Analyze API] Error fetching Yahoo Finance:', error);
+                return '';
+            });
         }
 
         // --- AWAIT RESULTS ---
-        // We await the PDF result first as it might be needed for fallback logic
+        // The PDF comes first: its holdings decide which news to search for
         const { pdfBase64 } = await pdfPromise;
 
-        let newsContext = "";
-        let newsSourceLabel = "CONTEXTO DE NOTICIAS RECIENTES (Obtenido vía Google News)";
-        let extractedHoldings: string[] = [];
-
-        try {
-            // Extract holdings from PDF if available
-            if (pdfBase64) {
-                try {
-                    const pdfBuffer = Buffer.from(pdfBase64, 'base64');
-                    extractedHoldings = await extractHoldingsFromPdf(pdfBuffer);
-                    console.log(`[Analyze API] Extracted holdings: ${extractedHoldings.join(', ')} `);
-                } catch (e) {
-                    console.error('[Analyze API] Error extracting holdings from PDF:', e);
-                }
-            }
-
-            // Check Yahoo Promise Result
-            if (yahooPromise) {
-                const yahooResult = await yahooPromise;
-                if (yahooResult) {
-                    newsContext = yahooResult;
-                    newsSourceLabel = "FUENTE: YAHOO FINANCE (Configuración Específica)";
-                } else {
-                    console.warn('[Analyze API] Yahoo Finance returned no data, falling back to Google News.');
-                }
-            }
-
-            // Fallback to Google News if Yahoo was not configured or failed
-            if (!newsContext) {
-                // Construct search query
-                let query = "";
-                if (extractedHoldings.length > 0) {
-                    // Use top 5 holdings for the search query with OR operator
-                    // Example: "Holding 1" OR "Holding 2" OR "Holding 3"
-                    const topHoldings = extractedHoldings.slice(0, 5).map(h => `"${h}"`).join(' OR ');
-                    query = `${topHoldings}`;
-                } else {
-                    // Fallback query
-                    query = `Skandia Colombia "${portfolio.name}" economia mercado`;
-                }
-
-                console.log(`[Analyze API] Fetching Google news for query: ${query} `);
-                newsContext = await searchGoogleNews(query);
-
-                if (!newsContext || newsContext.length < 50) {
-                    console.log('[Analyze API] No specific news found, trying broader query...');
-                    let broadQuery = "Skandia Colombia economía mercado financiero";
-
-                    if (extractedHoldings.length > 0) {
-                        // Fallback to just the first holding if available
-                        broadQuery = `"${extractedHoldings[0]}"`;
-                        console.log(`[Analyze API] Using first holding for fallback: ${broadQuery}`);
-                    }
-
-                    newsContext = await searchGoogleNews(broadQuery);
-                }
-            }
-
-            console.log(`[Analyze API] News fetched(length: ${newsContext.length})`);
-
-
-        } catch (error) {
-            console.error('[Analyze API] Error fetching news:', error);
-            newsContext = "No se pudieron obtener noticias en tiempo real.";
-        }
+        const [yahooNews, googleNews] = await Promise.all([
+            yahooPromise,
+            fetchGoogleNews(portfolio.name, pdfBase64, genAI),
+        ]);
+        const newsContext = [googleNews, yahooNews].filter(Boolean).join('\n\n');
+        console.log(`[Analyze API] News fetched (Google: ${googleNews.length}, Yahoo: ${yahooNews.length})`);
 
         // 🛡️ SENTINEL: Mitigate Indirect Prompt Injection
-        // Sanitize the external news context to prevent breakout attacks from the <noticias_externas> tags.
-        // We strip any occurrences of <noticias_externas> or </noticias_externas> from the untrusted data.
-        const sanitizedNewsContext = newsContext.replace(/<\/?noticias_externas[^>]*>/gi, '');
+        // Untrusted news cannot close the <noticias_externas> tag that isolates them in the prompt.
+        const sanitizedNewsContext = stripTag(newsContext, 'noticias_externas');
 
         let prompt = `
       Actúa como un analista financiero senior. Analiza el siguiente portafolio de inversión de Skandia Colombia:
@@ -193,7 +157,7 @@ Rentabilidades:
       ## 5. Análisis de Noticias y Sentimiento(Tiempo Real)
       Fecha actual: ${new Date().toLocaleDateString('es-CO')}
       
-      ${newsSourceLabel}:
+      CONTEXTO DE NOTICIAS RECIENTES (Google News, agrupadas por tema con su peso en el portafolio, y Yahoo Finance):
       <noticias_externas>
       ${sanitizedNewsContext}
       </noticias_externas>

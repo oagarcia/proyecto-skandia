@@ -71,8 +71,11 @@ src/
 └── lib/
     ├── browser.ts         # Instancia compartida Puppeteer / Chromium
     ├── google-news.ts     # Noticias recientes vía RSS de Google News
-    ├── pdf-parser.ts      # Extractor de activos/holdings desde buffer PDF
+    ├── news-context.ts    # Selección y formato de noticias por tema para el prompt
+    ├── news-planner.ts    # Búsquedas de noticias según la exposición del portafolio
+    ├── pdf-parser.ts      # Inversiones de la ficha PDF: nombre, tipo, sector y peso
     ├── pdf-scraper.ts     # Obtención automatizada de fichas técnicas PDF
+    ├── prompt-safety.ts   # Aislamiento de contenido externo en los prompts
     ├── rate-limit.ts      # Control de tasa de peticiones e IP LRU eviction
     ├── skandia-funds.ts   # Cliente de la API de rentabilidades de Skandia (catálogo y series)
     ├── validation.ts      # Validadores estrictos para llaves, fechas e insumos

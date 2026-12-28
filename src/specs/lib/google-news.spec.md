@@ -17,30 +17,30 @@ Busca noticias recientes en el feed RSS de Google News para un query dado. Los r
 
 ## API Pública
 
-### `searchGoogleNews(query: string): Promise<string>`
+### `searchGoogleNews(query: string, edition: 'CO' | 'US'): Promise<NewsItem[]>`
 
-**Descripción:** Consulta `https://news.google.com/rss/search` y retorna las primeras 5 noticias como markdown.
+**Descripción:** Consulta `https://news.google.com/rss/search` y retorna las noticias de los últimos 30 días.
+
+```typescript
+interface NewsItem { title: string; source: string; date: string; link: string } // date: AAAA-MM-DD
+```
 
 **Postcondiciones:**
 
-*Validación de input:*
-- MUST truncar el query a 200 caracteres si excede ese límite (no rechazar — truncar)
-- MUST retornar un mensaje de error descriptivo en español si el query está vacío o solo tiene espacios, sin hacer peticiones
-
 *Petición:*
-- MUST construir la URL con `URLSearchParams`; el parámetro `q` es el query (ya truncado) seguido de ` when:30d` (últimos 30 días)
-- MUST buscar primero en la edición de Colombia (`hl=es-419`, `gl=CO`, `ceid=CO:es-419`) y, solo si no hay noticias, en la de Estados Unidos (`hl=en-US`, `gl=US`, `ceid=US:en`). Con `hl=en` Google redirige, y las redirecciones se rechazan
+- MUST truncar el query a 200 caracteres si excede ese límite
+- MUST retornar `[]`, sin hacer peticiones, si el query está vacío o solo tiene espacios
+- MUST construir la URL con `URLSearchParams`; el parámetro `q` es el query (ya truncado) seguido de ` when:30d`
+- MUST hacer una sola petición, a la edición indicada: `CO` (`hl=es-419`, `gl=CO`, `ceid=CO:es-419`) o `US` (`hl=en-US`, `gl=US`, `ceid=US:en`). Con `hl=en` Google redirige, y las redirecciones se rechazan
 
 *Resultado:*
-- MUST retornar una línea por noticia, en el orden del feed: `- **Título** (Fuente, AAAA-MM-DD) [Fuente Noticia](enlace)`. La fecha es la de `<pubDate>` en UTC
+- MUST retornar las noticias en el orden del feed, máximo 20. `date` es la de `<pubDate>` en UTC
 - MUST quitar del título el sufijo ` - Fuente` que agrega Google
 - MUST decodificar las entidades XML de título y fuente (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#39;`) una sola vez
-- MUST limitar a máximo 5 noticias
-- MUST omitir las noticias sin título (también si queda vacío al quitar el sufijo), sin `<source>`, con `<pubDate>` ausente o inválido, o cuyo enlace no sea `https://news.google.com/`; una noticia inválida no afecta a las demás
+- MUST omitir las noticias sin título (también si queda vacío al quitar el sufijo), sin `<source>`, con `<pubDate>` ausente o inválido, o cuyo enlace no sea `https://news.google.com/`; una noticia inválida no afecta a las demás ni cuenta para el máximo
 - MUST quitar de título y fuente los caracteres `[`, `]`, `*`, `<` y `>` después de decodificar las entidades
 - MUST codificar los paréntesis del enlace como `%28` y `%29`, y decodificar `&amp;`
-- MUST retornar string vacío si ninguna edición tiene noticias
-- MUST retornar un mensaje de error en español, sin lanzar excepción ni incluir detalles del error, si cualquiera de las peticiones hechas falla o responde con un status que no sea exitoso
+- MUST retornar `[]`, sin lanzar excepción y con el detalle solo en el log, si la petición falla o su status no es exitoso
 
 **Invariantes de seguridad:**
 - `[SENTINEL]` Limitar el query a 200 caracteres previene DoS via queries extremadamente largas.
@@ -56,21 +56,20 @@ Busca noticias recientes en el feed RSS de Google News para un query dado. Los r
 | Regla | Archivo de test | Nombre del test | Estado |
 |-------|-----------------|-----------------|--------|
 | MUST truncar el query a 200 caracteres (`[SENTINEL]` DoS) | `src/lib/google-news.test.ts` | `"should truncate queries over 200 characters"`, `"should truncate extremely long queries"`, `"should not truncate queries of exactly 200 characters"` | COVERED |
-| MUST retornar un mensaje de error si el query está vacío o solo tiene espacios, sin hacer peticiones | `src/lib/google-news.test.ts` | `"should return a Spanish error message for %s query without making requests"` | COVERED |
-| MUST construir la URL con `URLSearchParams` y `q` seguido de ` when:30d` (`[SENTINEL]` SSRF) | `src/lib/google-news.test.ts` | `"should search the last 30 days in the Google News RSS feed"`, `"should encode the query so it cannot alter the request URL"` | COVERED |
-| MUST buscar primero en Colombia y, solo si no hay noticias, en Estados Unidos | `src/lib/google-news.test.ts` | `"should search only the Colombian edition when it has news"`, `"should search the United States edition when the Colombian one has no items"`, `"should search the United States edition when the Colombian one only has omitted items"` | COVERED |
-| MUST retornar una línea por noticia, en el orden del feed | `src/lib/google-news.test.ts` | `"should return one markdown line per news item in feed order"` | COVERED |
-| La fecha es la de `<pubDate>` en UTC | `src/lib/google-news.test.ts` | `"should show the date of "%s" in UTC"` | COVERED |
+| MUST retornar `[]`, sin peticiones, si el query está vacío o solo tiene espacios | `src/lib/google-news.test.ts` | `"should return an empty array for %s query without making requests"` | COVERED |
+| MUST construir la URL con `URLSearchParams` y `q` seguido de ` when:30d` (`[SENTINEL]` SSRF) | `src/lib/google-news.test.ts` | `"should search the last 30 days in the Google News RSS feed"`, `"should encode the query so it cannot alter the request URL (%s)"` | COVERED |
+| MUST hacer una sola petición, a la edición indicada | `src/lib/google-news.test.ts` | `"should make a single request to the %s edition when it %s"` | COVERED |
+| MUST retornar las noticias en el orden del feed | `src/lib/google-news.test.ts` | `"should return the news in feed order"`, `"should return an empty array when the feed has no news"` | COVERED |
+| MUST retornar máximo 20 noticias, sin contar las omitidas | `src/lib/google-news.test.ts` | `"should return at most 20 news items"`, `"should not count omitted items toward the limit of 20"` | COVERED |
+| `date` es la de `<pubDate>` en UTC | `src/lib/google-news.test.ts` | `"should return the date of "%s" in UTC"` | COVERED |
 | MUST quitar del título el sufijo ` - Fuente` | `src/lib/google-news.test.ts` | `"should remove only the source suffix from the title "%s""` | COVERED |
 | MUST decodificar las entidades XML una sola vez | `src/lib/google-news.test.ts` | `"should decode the XML entities of "%s" only once in title and source"` | COVERED |
+| MUST omitir las noticias inválidas sin afectar a las demás (`[SENTINEL]` enlaces) | `src/lib/google-news.test.ts` | `"should omit a news item with %s"` | COVERED |
 | MUST quitar `[`, `]`, `*`, `<` y `>` de título y fuente (`[SENTINEL]` markdown y HTML) | `src/lib/google-news.test.ts` | `"should remove markdown and HTML characters from title and source"` | COVERED |
 | MUST codificar los paréntesis del enlace y decodificar `&amp;` (`[SENTINEL]` markdown) | `src/lib/google-news.test.ts` | `"should encode the parentheses and decode the ampersands of the link"` | COVERED |
-| MUST limitar a máximo 5 noticias | `src/lib/google-news.test.ts` | `"should return at most 5 news items"`, `"should not count omitted items toward the limit of 5"` | COVERED |
-| MUST omitir las noticias sin título, fuente o fecha válida, o con enlace no permitido, sin afectar a las demás (`[SENTINEL]` enlaces) | `src/lib/google-news.test.ts` | `"should omit a news item with %s"` | COVERED |
-| MUST retornar string vacío si ninguna edición tiene noticias | `src/lib/google-news.test.ts` | `"should return an empty string when no edition has news"` | COVERED |
-| MUST retornar un mensaje de error en español, sin detalles, si cualquiera de las peticiones hechas falla o su status no es exitoso | `src/lib/google-news.test.ts` | `"should return a Spanish error message without details when the first request %s"`, `"should return a Spanish error message without details when the second request %s"` | COVERED |
-| `[SENTINEL]` `redirect: 'error'` en cada petición | `src/lib/google-news.test.ts` | `"should reject redirects in every request"` | COVERED |
-| `[SENTINEL]` Timeout de 10 segundos por petición | `src/lib/google-news.test.ts` | `"should abort after 10 seconds when the Colombian edition does not respond"`, `"should abort after 10 seconds when the response body never ends"`, `"should abort after 10 seconds when the United States edition does not respond"` | COVERED |
+| MUST retornar `[]`, con el detalle solo en el log, si la petición falla o su status no es exitoso | `src/lib/google-news.test.ts` | `"should return an empty array and log the detail when the request %s"` | COVERED |
+| `[SENTINEL]` `redirect: 'error'` | `src/lib/google-news.test.ts` | `"should reject redirects"` | COVERED |
+| `[SENTINEL]` Timeout de 10 segundos | `src/lib/google-news.test.ts` | `"should abort after 10 seconds when the request does not respond"`, `"should abort after 10 seconds when the response body never ends"` | COVERED |
 
 ---
 
@@ -91,3 +90,4 @@ Busca noticias recientes en el feed RSS de Google News para un query dado. Los r
 | 2026-12-27 | Se reemplaza el scraping con Puppeteer por el feed RSS, porque Google bloquea la página de resultados (429). Se elimina el parámetro `browserInstance` y cada noticia lleva su enlace |
 | 2026-12-27 | El módulo pasa a llamarse `google-news`, por su fuente |
 | 2026-12-27 | La edición de Estados Unidos usa `hl=en-US`: con `hl=en` Google respondía con una redirección y la búsqueda fallaba |
+| 2026-12-27 | Recibe la edición y retorna datos en lugar de markdown; un fallo retorna `[]`. La selección y el formato pasan a `news-context` |

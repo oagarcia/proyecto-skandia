@@ -1,12 +1,14 @@
 const MAX_QUERY_LENGTH = 200;
-const MAX_NEWS = 5;
+const MAX_NEWS = 20;
 const REQUEST_TIMEOUT_MS = 10_000;
 
-// Colombia first: the holdings are mostly Colombian and the US edition rarely covers them
-const EDITIONS = [
-    { hl: 'es-419', gl: 'CO', ceid: 'CO:es-419' },
-    { hl: 'en-US', gl: 'US', ceid: 'US:en' },
-];
+const EDITIONS = {
+    CO: { hl: 'es-419', gl: 'CO', ceid: 'CO:es-419' },
+    US: { hl: 'en-US', gl: 'US', ceid: 'US:en' },
+};
+
+/** `date` is YYYY-MM-DD in UTC. */
+export interface NewsItem { title: string; source: string; date: string; link: string }
 
 const XML_ENTITIES: Record<string, string> = {
     '&amp;': '&',
@@ -18,25 +20,18 @@ const XML_ENTITIES: Record<string, string> = {
 };
 
 /** Searches the Google News RSS feed. The results page blocks automated browsers (429). */
-export async function searchGoogleNews(query: string): Promise<string> {
-    if (!query?.trim()) {
-        return "No se pudieron obtener noticias en tiempo real debido a una consulta inválida.";
-    }
+export async function searchGoogleNews(query: string, edition: keyof typeof EDITIONS): Promise<NewsItem[]> {
+    if (!query?.trim()) return [];
 
     // 🛡️ SENTINEL: Limit the query length to prevent DoS via extremely long queries.
     const safeQuery = query.slice(0, MAX_QUERY_LENGTH);
-    console.log(`[Google News] Searching for: ${safeQuery}`);
-
     try {
-        for (const edition of EDITIONS) {
-            const news = parseFeed(await fetchFeed(safeQuery, edition));
-            console.log(`[Google News] Found ${news.length} articles (${edition.gl}).`);
-            if (news.length > 0) return news.join('\n');
-        }
-        return '';
+        const news = parseFeed(await fetchFeed(safeQuery, EDITIONS[edition]));
+        console.log(`[Google News] Found ${news.length} articles (${edition}) for: ${safeQuery}`);
+        return news;
     } catch (error) {
-        console.error('[Google News] Error fetching news:', error);
-        return "No se pudieron obtener noticias en tiempo real debido a un error técnico.";
+        console.error(`[Google News] Error fetching news (${edition}) for: ${safeQuery}`, error);
+        return [];
     }
 }
 
@@ -55,18 +50,18 @@ async function fetchFeed(query: string, edition: Record<string, string>): Promis
     return response.text();
 }
 
-function parseFeed(xml: string): string[] {
-    const news: string[] = [];
+function parseFeed(xml: string): NewsItem[] {
+    const news: NewsItem[] = [];
     for (const [, item] of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
-        const line = formatItem(item);
-        if (line) news.push(line);
+        const parsed = parseItem(item);
+        if (parsed) news.push(parsed);
         if (news.length === MAX_NEWS) break;
     }
     return news;
 }
 
 /** Returns null when the item is not valid, so the caller can omit it. */
-function formatItem(item: string): string | null {
+function parseItem(item: string): NewsItem | null {
     const source = cleanText(readTag(item, 'source'));
     const link = parseLink(decodeEntities(readTag(item, 'link')));
     const date = new Date(readTag(item, 'pubDate'));
@@ -77,7 +72,7 @@ function formatItem(item: string): string | null {
     }
     if (!title || !source || !link || Number.isNaN(date.getTime())) return null;
 
-    return `- **${title}** (${source}, ${date.toISOString().slice(0, 10)}) [Fuente Noticia](${link})`;
+    return { title, source, date: date.toISOString().slice(0, 10), link };
 }
 
 function readTag(item: string, tag: string): string {
