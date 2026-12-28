@@ -64,6 +64,7 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 **Datos verificados en la respuesta:**
 - MUST incluir en el prompt, fuera de `<noticias_externas>`, el texto de `formatFactSheetReturns` si la ficha tiene rentabilidades
 - MUST insertar ese mismo texto en `analysis`, justo debajo del primer encabezado cuyo título empiece por `2.` (cualquier nivel, con o sin negrita), o al principio si no existe. El usuario ve las cifras correctas aunque el modelo se equivoque
+- MUST hacer lo mismo con `formatFactSheetRisk` y el primer encabezado cuyo título empiece por `3.`, si no está vacío. Si faltan los dos encabezados, las rentabilidades van antes que el riesgo
 - MUST enviar las noticias al modelo sin URLs, con los identificadores de `extractLinks`, y aplicar `restoreLinks` a su respuesta antes de insertar las rentabilidades
 
 **Límites de tiempo:**
@@ -80,7 +81,9 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 
 **Instrucciones de noticias y veredicto en el prompt:**
 - MUST pedir, por cada noticia usada, la inversión afectada con su peso, el efecto (`Positivo` o `Negativo`) y su identificador `[N1]`, y descartar las neutras y las que no afecten a las inversiones del portafolio
-- MUST pedir que mencione los datos negativos que traiga una noticia, aunque su efecto general sea positivo
+- MUST pedir que mencione los datos negativos que traiga una noticia, aunque su efecto general sea positivo, y que no escriba nada al respecto si no los trae
+- MUST explicar la marca `solo titular` y pedir que una noticia así solo influya en el veredicto si el titular mismo trae un hecho concreto (una cifra, una decisión o un evento). Muchos portafolios no tienen otra fuente, por eso no se excluyen todas
+- SHOULD pedir que la sección 4 resuma la composición sin copiar la ficha, que las causas sin fuente se omitan o se presenten como hipótesis, y un tono sin garantías ni promesas de tranquilidad
 - MUST pedir que no invente causas, cifras ni detalles que no estén en el texto de la noticia, porque algunas solo traen el titular
 - MUST pedir un veredicto `Comprar`, `Mantener` o `Vender`, con máximo 4 noticias que influyeron, solo de efecto `Positivo` o `Negativo`, y una sola opción apoyada por cada una
 - MUST pedir la conclusión de las noticias en conjunto con una de estas frases literales: `Las noticias refuerzan lo que muestran los datos.`, `Las noticias debilitan lo que muestran los datos.` o `Las noticias no cambian lo que muestran los datos.`
@@ -123,6 +126,8 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | MUST pedir efecto e identificador de cada noticia, y el veredicto, fuera de `<noticias_externas>` (solo los literales de la spec) | `src/app/api/analyze/route.test.ts` | `"should include "%s" outside noticias_externas"` | COVERED |
 | MUST incluir en el prompt las rentabilidades de la ficha, fuera de `<noticias_externas>` | `src/app/api/analyze/route.test.ts` | `"should include the returns of the fact sheet in the prompt outside noticias_externas"` | COVERED |
 | MUST insertar las rentabilidades en `analysis`, bajo el encabezado `2.` o al principio | `src/app/api/analyze/route.test.ts` | `"should insert the returns right below the heading "%s""`, `"should insert the returns at the beginning when there is no section 2"`, `"should not insert returns when %s"` | COVERED |
+| MUST incluir en el prompt el riesgo de la ficha, fuera de `<noticias_externas>` | `src/app/api/analyze/route.test.ts` | `"should include the risk of the fact sheet in the prompt outside noticias_externas"` | COVERED |
+| MUST insertar el riesgo en `analysis`, bajo el encabezado `3.` o al principio, después de las rentabilidades | `src/app/api/analyze/route.test.ts` | `"should insert the risk right below the heading "%s""`, `"should insert the returns and then the risk at the beginning when there are no headings"`, `"should insert at the beginning only the text whose heading is missing"`, `"should insert the risk when the fact sheet has no returns"`, `"should not add anything when there is no risk"` | COVERED |
 | MUST enviar las noticias sin URLs y aplicar `restoreLinks` a la respuesta | `src/app/api/analyze/route.test.ts` | `"should send the news without URLs and with one identifier per source"`, `"should restore the links and insert the returns with %s"`, `"should remove the links that the model writes"` | COVERED |
 | MUST declarar `maxDuration = 300` | `src/app/api/analyze/route.test.ts` | `"should declare a maximum duration of 300 seconds"` | COVERED |
 | MUST esperar a cada modelo como máximo 200 segundos | `src/app/api/analyze/route.test.ts` | `"should respond 504 when the model does not answer in 200 seconds"`, `"should accept an answer that arrives before 200 seconds"` | COVERED |
@@ -135,7 +140,10 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | MUST pedir la conclusión de las noticias con una de las tres frases literales | `src/app/api/analyze/route.test.ts` | `"should include "%s" outside noticias_externas"` | COVERED |
 | MUST dar las frases literales sin noticias relevantes y sin influencia | `src/app/api/analyze/route.test.ts` | `"should include "%s" outside noticias_externas"`, `"should include the literal sentences when there is no news"` | COVERED |
 | MUST pedir la inversión afectada con su peso, descartar las noticias neutras y las ajenas, citar máximo 4 en el veredicto, solo `Positivo` o `Negativo`, y una sola opción por noticia | — | Regla del prompt, sin test | MISSING |
-| MUST pedir que mencione los datos negativos de una noticia | — | Regla del prompt, sin test | MISSING |
+| MUST mencionar la marca `solo titular` fuera de `<noticias_externas>` (solo el literal) | `src/app/api/analyze/route.test.ts` | `"should include "%s" outside noticias_externas"` | COVERED |
+| MUST pedir que una noticia `solo titular` influya solo si el titular trae un hecho concreto | — | Regla del prompt, sin test | MISSING |
+| SHOULD pedir composición resumida, causas sin fuente omitidas o como hipótesis, y un tono sin garantías | — | Regla del prompt, sin test | MISSING |
+| MUST pedir que mencione los datos negativos de una noticia, y nada si no los trae | — | Regla del prompt, sin test | MISSING |
 | MUST pedir que no invente causas, cifras ni detalles | — | Regla del prompt, sin test | MISSING |
 | Demás reglas MUST de la ruta | — | — | MISSING |
 
@@ -175,3 +183,4 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | 2026-12-27 | Las rentabilidades llevan su periodo real (antes `yearly` decía YTD) y se distinguen de las anualizadas de la ficha. El veredicto cita máximo 4 noticias y concluye qué cambian en conjunto |
 | 2026-12-27 | Límite de 200 segundos para Gemini, con respuesta 504, y cierre del navegador acotado |
 | 2026-12-27 | El código calcula las rentabilidades de la ficha y pone los enlaces; el prompt descarta las noticias neutras. Un modelo confundió 1 año con 5 y afirmó que el fondo superó a su benchmark |
+| 2026-12-27 | El código muestra el riesgo frente al benchmark en la sección 3; reglas para las noticias con solo titular y menos relleno |

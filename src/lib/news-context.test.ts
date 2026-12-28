@@ -10,7 +10,7 @@ import type { NewsQuery } from './news-planner';
 const LINK = 'https://news.google.com/rss/articles/x';
 const news = (title: string, date = '2026-12-23'): NewsItem => ({ title, source: 'La República', date, link: LINK });
 const many = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => news(`${prefix} ${index + 1}`));
-const line = (title: string) => `- **${title}** (La República, 2026-12-23) [Fuente Noticia](${LINK})`;
+const line = (title: string) => `- **${title}** (La República, 2026-12-23, solo titular) [Fuente Noticia](${LINK})`;
 const topic = (name: string, weight = 20): NewsQuery => ({ topic: name, query: `consulta ${name}`, edition: 'CO', weight });
 
 /** Respuesta de cada búsqueda según el nombre de su tema. */
@@ -168,7 +168,7 @@ describe('buildNewsContext - format', () => {
         expect(result).toBe([
             '### Bolsa (7.44% del portafolio)', line('Primera'), line('Segunda'), '',
             '### Bonos (50% del portafolio)',
-            '- **Fed holds rates** (Reuters, 2026-12-01) [Fuente Noticia](https://news.google.com/rss/articles/y%281%29)', '',
+            '- **Fed holds rates** (Reuters, 2026-12-01, solo titular) [Fuente Noticia](https://news.google.com/rss/articles/y%281%29)', '',
             '### General (contexto general)', line('Tercera'),
         ].join('\n'));
     });

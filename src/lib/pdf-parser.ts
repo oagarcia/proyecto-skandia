@@ -1,4 +1,4 @@
-import { parseFactSheetReturns, type FactSheetReturns } from './fact-sheet-returns';
+import { parseFactSheetReturns, parseFactSheetRisk, type FactSheetReturns, type PeriodRisk } from './fact-sheet-returns';
 
 // La migración a `import` está pendiente: ver el GAP en src/specs/lib/pdf-parser.spec.md.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -60,17 +60,17 @@ export function extractExposuresFromText(text: string): Exposure[] {
     return [...exposures.values()].slice(0, MAX_HOLDINGS);
 }
 
-export interface FactSheet { exposures: Exposure[]; returns: FactSheetReturns | null }
+export interface FactSheet { exposures: Exposure[]; returns: FactSheetReturns | null; risk: PeriodRisk[] }
 
 export async function extractFactSheetFromPdf(pdfBuffer: Buffer): Promise<FactSheet> {
     try {
         const { text } = await pdf(pdfBuffer);
-        const factSheet = { exposures: extractExposuresFromText(text), returns: parseFactSheetReturns(text) };
+        const factSheet = { exposures: extractExposuresFromText(text), returns: parseFactSheetReturns(text), risk: parseFactSheetRisk(text) };
         console.log('[PDF Parser] Extracted fact sheet:', JSON.stringify(factSheet));
         return factSheet;
     } catch (error) {
         console.error('[PDF Parser] Error parsing PDF:', error);
-        return { exposures: [], returns: null };
+        return { exposures: [], returns: null, risk: [] };
     }
 }
 

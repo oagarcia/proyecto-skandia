@@ -37,7 +37,7 @@ Ejecuta las búsquedas del plan y arma el texto de noticias para el prompt de Ge
 
 *Formato:*
 - MUST encabezar cada tema con `### <topic> (<peso>% del portafolio)`, o `### <topic> (contexto general)` si el peso es 0 o negativo, en el orden de `queries` y separados por una línea en blanco
-- MUST escribir cada noticia como `- **Título** (Fuente, AAAA-MM-DD) [Fuente Noticia](enlace)`
+- MUST escribir cada noticia como `- **Título** (Fuente, AAAA-MM-DD, solo titular) [Fuente Noticia](enlace)`. Google News no aporta más texto, y el modelo debe saberlo para no inventar detalles
 
 ---
 
@@ -54,7 +54,7 @@ Ejecuta las búsquedas del plan y arma el texto de noticias para el prompt de Ge
 | MUST limitar a 3 las noticias de contexto general, salvo si ningún tema tiene peso | `src/lib/news-context.test.ts` | `"should return at most 3 general context news when they come %s the weighted topics"`, `"should not limit general context news when no topic has weight"` | COVERED |
 | MUST elegir 6, 4 o 2 noticias por tema según su peso | `src/lib/news-context.test.ts` | `"should choose %i news for a topic with weight %d"`, `"should not count discarded news toward the topic limit"` | COVERED |
 | MUST retornar máximo 14 noticias en total | `src/lib/news-context.test.ts` | `"should return at most 14 news in the order of the queries"` | COVERED |
-| MUST encabezar cada tema con su peso, en el orden de `queries`, y escribir cada noticia en markdown | `src/lib/news-context.test.ts` | `"should format topics and news in the order of the queries"`, `"should use the general context heading for weight %d"` | COVERED |
+| MUST encabezar cada tema con su peso, en el orden de `queries`, y escribir cada noticia en markdown con la marca `solo titular` | `src/lib/news-context.test.ts` | `"should format topics and news in the order of the queries"`, `"should use the general context heading for weight %d"` | COVERED |
 
 ---
 
@@ -70,3 +70,4 @@ Ejecuta las búsquedas del plan y arma el texto de noticias para el prompt de Ge
 |-------|--------|
 | 2026-12-27 | Spec inicial creada |
 | 2026-12-27 | Más cupos para las inversiones del portafolio, máximo 3 noticias de contexto general, y preferencia por los últimos 14 días |
+| 2026-12-27 | Cada noticia se marca como `solo titular` |

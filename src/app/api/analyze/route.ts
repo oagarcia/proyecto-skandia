@@ -5,7 +5,7 @@ import { GoogleGenerativeAI, Part } from '@google/generative-ai';
 import { getPortfolioPdf } from '@/lib/pdf-scraper';
 import { buildPdfDataUrl } from '@/lib/portfolio-pdf-link';
 import { extractFactSheetFromPdf, type Exposure, type FactSheet } from '@/lib/pdf-parser';
-import { formatFactSheetReturns } from '@/lib/fact-sheet-returns';
+import { formatFactSheetReturns, formatFactSheetRisk } from '@/lib/fact-sheet-returns';
 import { extractLinks, restoreLinks } from '@/lib/news-links';
 import { planNewsQueries } from '@/lib/news-planner';
 import { buildNewsContext } from '@/lib/news-context';
@@ -38,12 +38,13 @@ async function fetchGoogleNews(portfolioName: string, exposures: Exposure[], gen
     }
 }
 
-/** Puts the verified returns under the title of section 2, or at the start if the model did not write it. */
-function insertReturns(analysis: string, returnsText: string): string {
-    const heading = analysis.match(/^[ \t]*#{1,6}[ \t]*\**[ \t]*2\..*$/m);
-    if (heading?.index === undefined) return `${returnsText}\n\n${analysis}`;
+/** Puts the verified data under the title of a section, or at the start if the model did not write it. */
+function insertInSection(analysis: string, section: number, text: string): string {
+    if (!text) return analysis;
+    const heading = analysis.match(new RegExp(`^[ \\t]*#{1,6}[ \\t]*\\**[ \\t]*${section}\\..*$`, 'm'));
+    if (heading?.index === undefined) return `${text}\n\n${analysis}`;
     const end = heading.index + heading[0].length;
-    return `${analysis.slice(0, end)}\n\n${returnsText}\n${analysis.slice(end)}`;
+    return `${analysis.slice(0, end)}\n\n${text}\n${analysis.slice(end)}`;
 }
 
 export async function POST(request: Request) {
@@ -109,10 +110,11 @@ export async function POST(request: Request) {
         // --- AWAIT RESULTS ---
         // The PDF comes first: its holdings decide which news to search for
         const { pdfBase64 } = await pdfPromise;
-        const { exposures, returns }: FactSheet = pdfBase64
+        const { exposures, returns, risk }: FactSheet = pdfBase64
             ? await extractFactSheetFromPdf(Buffer.from(pdfBase64, 'base64'))
-            : { exposures: [], returns: null };
+            : { exposures: [], returns: null, risk: [] };
         const returnsText = returns ? formatFactSheetReturns(returns) : '';
+        const riskText = formatFactSheetRisk(risk);
 
         const [yahooNews, googleNews] = await Promise.all([
             yahooPromise,
@@ -165,11 +167,11 @@ Cómo leer las rentabilidades:
             prompt += `\n\n(Nota: No se pudo recuperar la ficha técnica en PDF.Por favor analiza basándote solo en los datos de resumen proporcionados.)`;
         }
 
-        if (returnsText) {
+        if (returnsText || riskText) {
             prompt += `\n\nDATOS VERIFICADOS. Son correctos y tienen prioridad sobre tu lectura de la tabla del PDF:
-${returnsText}
+${[returnsText, riskText].filter(Boolean).join('\n\n')}
 
-La app mostrará estos datos debajo del título de la sección 2: no los repitas ahí, interprétalos. Tus afirmaciones sobre rentabilidad y benchmark, también en el veredicto, deben coincidir con ellos.`;
+La app mostrará las rentabilidades debajo del título de la sección 2 y el riesgo frente al benchmark debajo del de la sección 3: no los repitas ahí, interprétalos. Tus afirmaciones sobre rentabilidad, riesgo y benchmark, también en el veredicto, deben coincidir con ellos.`;
         }
 
         prompt += `
@@ -186,6 +188,7 @@ La app mostrará estos datos debajo del título de la sección 2: no los repitas
 
       ## 4. Composición y Estrategia
     (Extrae esto del PDF si está disponible). ¿En qué invierte ?
+      Resume en pocas viñetas la estrategia, las inversiones principales y los costos. No copies la ficha: el usuario puede descargarla.
 
       ## 5. Noticias que Afectan al Portafolio
       Fecha actual: ${new Date().toLocaleDateString('es-CO')}
@@ -204,21 +207,22 @@ La app mostrará estos datos debajo del título de la sección 2: no los repitas
         - El título en negrita y su fecha
         - Inversión afectada: nombre y peso en el portafolio
         - Efecto: Positivo o Negativo, y por qué. Descarta las noticias neutras o sin un efecto claro.
-        - Los datos negativos que traiga la noticia (por ejemplo, más provisiones o menores márgenes), aunque su efecto general sea positivo
+        - Los datos negativos que traiga la noticia (por ejemplo, más provisiones o menores márgenes), aunque su efecto general sea positivo. Si no trae, no escribas nada al respecto.
         - Su identificador, tal como aparece en el contexto: [N1]. La app lo convierte en el enlace. NO escribas URLs.
-      - Algunas noticias solo traen el titular. NO inventes causas, cifras ni detalles que no estén en el texto de la noticia; si el titular no permite saber el efecto, descarta la noticia.
+      - Las marcadas como "solo titular", o con "No se pudo cargar el detalle", no traen más texto: di solo lo que afirma el titular. NO inventes causas, cifras ni detalles que no estén en el texto de la noticia; si el titular no permite saber el efecto, descarta la noticia.
       - NO cites noticias que no estén en el contexto.
       - Si ninguna noticia es relevante, escribe exactamente: "No se encontraron noticias recientes que afecten a este portafolio." No la reemplaces por un análisis de mercado general.
 
       ## 6. Veredicto
       Empieza con una sola recomendación en negrita para un inversor a largo plazo: Comprar, Mantener o Vender. Después incluye:
       - Razones: rentabilidad, riesgo y composición.
-      - Noticias que influyeron: máximo 4, solo las de efecto Positivo o Negativo que de verdad pesen en la recomendación. Por cada una, su título, la única opción que apoya (Comprar, Mantener o Vender) y por qué. Evalúa cada noticia por sí misma: puede apoyar una opción distinta a tu recomendación.
+      - Noticias que influyeron: máximo 4, solo las de efecto Positivo o Negativo que de verdad pesen en la recomendación. Por cada una, su título, la única opción que apoya (Comprar, Mantener o Vender) y por qué. Evalúa cada noticia por sí misma: puede apoyar una opción distinta a tu recomendación. Una noticia "solo titular" puede influir únicamente si el titular trae un hecho concreto (una cifra, una decisión o un evento), no una opinión.
       - Conclusión de las noticias en conjunto. Escribe exactamente una de estas frases y explica por qué: "Las noticias refuerzan lo que muestran los datos.", "Las noticias debilitan lo que muestran los datos." o "Las noticias no cambian lo que muestran los datos."
       - Da más importancia a las noticias que afectan a inversiones con más peso, y no cambies una recomendación de largo plazo por un movimiento de pocos días.
       - Si ninguna influyó, escribe exactamente: "Ninguna noticia influyó en este veredicto."
       - Qué haría cambiar esta recomendación.
       
+      En todo el reporte: si ni la ficha ni las noticias explican la causa de un dato, no la afirmes; omítela o preséntala como hipótesis. No uses superlativos sin una cifra que los respalde, ni garantías o frases que transmitan tranquilidad.
       Usa viñetas para los detalles y mantén un tono profesional.
     `;
 
@@ -254,7 +258,8 @@ La app mostrará estos datos debajo del título de la sección 2: no los repitas
 
             return NextResponse.json({
                 success: true,
-                analysis: returnsText ? insertReturns(analysis, returnsText) : analysis,
+                // Section 3 goes first: without titles, the returns end up above the risk
+                analysis: insertInSection(insertInSection(analysis, 3, riskText), 2, returnsText),
                 modelUsed: winner.modelName,
                 pdfUrl: pdfBase64 ? buildPdfDataUrl(pdfBase64) : null // base64 embeded pdf
             });

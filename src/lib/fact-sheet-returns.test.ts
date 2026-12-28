@@ -1,6 +1,8 @@
 // @spec src/specs/lib/fact-sheet-returns.spec.md
 import { describe, it, expect } from 'vitest';
-import { formatFactSheetReturns, parseFactSheetReturns, type FactSheetReturns } from './fact-sheet-returns';
+import {
+    formatFactSheetReturns, formatFactSheetRisk, parseFactSheetReturns, parseFactSheetRisk, type FactSheetReturns, type PeriodRisk,
+} from './fact-sheet-returns';
 
 const TITLE = 'Rentabilidad histórica del portafolio*';
 
@@ -15,7 +17,8 @@ const WITHOUT_BENCHMARK = [
 ].join('\n');
 const VOLATILITY = [
     'Volatilidad histórica del portafolio', 'PortafolioBenchmark',
-    'Mes27.40%34.79%', 'Trimestre25.10%30.20%', '1 año22.30%28.40%', '5 años21.50%26.60%', 'Año corrido23.70%29.80%',
+    'Mes27.40%34.79%', 'Trimestre25.66%32.27%', '1 año30.25%39.43%', '5 años27.81%36.11%', 'Año corrido31.08%40.50%',
+    'Inversiones del portafolio',
 ].join('\n');
 
 const factSheet = (cutoff: string, ...rows: string[]) => [cutoff, TITLE, 'PortafolioBenchmark', ...rows].join('\n');
@@ -176,6 +179,108 @@ describe('formatFactSheetReturns', () => {
         expect(result.slice(2)).toEqual([
             '- **Mes:** 0,10% real (la ficha lo muestra anualizado: 1,20%). Benchmark: 0,10%. **Igual al benchmark**',
             '- **1 año:** 7,00% efectivo anual. Benchmark: 7,00%. **Igual al benchmark**',
+        ]);
+    });
+});
+
+describe('parseFactSheetRisk', () => {
+    const ONE_YEAR = { period: '1 año', volatility: 30.25, ratio: 1.08, benchmarkVolatility: 39.43, benchmarkRatio: 1.15 };
+    const FIVE_YEARS = { period: '5 años', volatility: 27.81, ratio: 0.92, benchmarkVolatility: 36.11, benchmarkRatio: 0.92 };
+
+    /** Las dos tablas reales, con las filas de 1 año que se indiquen. */
+    const withOneYear = (returns: string, volatility: string) => `${WITH_BENCHMARK}\n${VOLATILITY}`
+        .replace('1 año32.52%45.23%', returns)
+        .replace('1 año30.25%39.43%', volatility);
+
+    it('should calculate the ratios of the two real tables', () => {
+        expect(parseFactSheetRisk(`${WITH_BENCHMARK}\n${VOLATILITY}`)).toEqual([ONE_YEAR, FIVE_YEARS]);
+    });
+
+    it('should return 1 year before 5 years whatever the order of the rows', () => {
+        const text = [
+            factSheet('Noviembre 30 de 2026', '5 años25.66%33.30%', '1 año32.52%45.23%'),
+            'Volatilidad histórica del portafolio', 'PortafolioBenchmark', '5 años27.81%36.11%', '1 año30.25%39.43%',
+        ].join('\n');
+        expect(parseFactSheetRisk(text)).toEqual([ONE_YEAR, FIVE_YEARS]);
+    });
+
+    it.each([
+        ['the volatility has no benchmark', '1 año32.52%45.23%', '1 año30.25%-'],
+        ['the return has no benchmark', '1 año32.52%-', '1 año30.25%39.43%'],
+        ['the volatility has only benchmark', '1 año32.52%45.23%', '1 año-39.43%'],
+        ['the return has only benchmark', '1 año-45.23%', '1 año30.25%39.43%'],
+        ['the volatility has no data', '1 año32.52%45.23%', '1 año--'],
+        ['the return has no data', '1 año--', '1 año30.25%39.43%'],
+        ['the volatility has no row', '1 año32.52%45.23%', ''],
+        ['the return has no row', '', '1 año30.25%39.43%'],
+        ['the return is negative', '1 año-5.10%45.23%', '1 año30.25%39.43%'],
+        ['the benchmark return is negative', '1 año32.52%-6.20%', '1 año30.25%39.43%'],
+        ['both returns are negative', '1 año-5.10%-6.20%', '1 año30.25%39.43%'],
+        ['the return is 0', '1 año0.00%45.23%', '1 año30.25%39.43%'],
+        ['the benchmark return is 0', '1 año32.52%0.00%', '1 año30.25%39.43%'],
+        ['the volatility is < 0.01%', '1 año32.52%45.23%', '1 año< 0.01%39.43%'],
+        ['the benchmark volatility is < 0.01%', '1 año32.52%45.23%', '1 año30.25%< 0.01%'],
+        ['both volatilities are < 0.01%', '1 año32.52%45.23%', '1 año< 0.01%< 0.01%'],
+        ['the volatility is 0', '1 año32.52%45.23%', '1 año0.00%39.43%'],
+        ['the benchmark volatility is 0', '1 año32.52%45.23%', '1 año30.25%0.00%'],
+        ['the volatility is more than 3 times the one of the benchmark (real case)', '1 año8.53%8.59%', '1 año14.09%0.21%'],
+        ['the benchmark volatility is more than 3 times the one of the portfolio', '1 año8.53%8.59%', '1 año0.21%14.09%'],
+        ['the volatility is slightly more than 3 times the other', '1 año8.53%8.59%', '1 año30.31%10.10%'],
+        ['the benchmark volatility is slightly more than 3 times the other', '1 año8.53%8.59%', '1 año10.10%30.31%'],
+    ])('should omit only the period where %s', (_case, returns, volatility) => {
+        expect(parseFactSheetRisk(withOneYear(returns, volatility))).toEqual([FIVE_YEARS]);
+    });
+
+    // 10.10 * 3 no da 30.30 exacto en punto flotante
+    it.each([[30, 10], [10, 30], [30.3, 10.1], [10.1, 30.3]])('should keep a period whose volatilities differ exactly 3 times (%d and %d)', (portfolio, benchmark) => {
+        const text = withOneYear('1 año30.30%30.30%', `1 año${portfolio.toFixed(2)}%${benchmark.toFixed(2)}%`);
+        const ratio = (volatility: number) => Number((30.3 / volatility).toFixed(2));
+        expect(parseFactSheetRisk(text)).toEqual([
+            { period: '1 año', volatility: portfolio, ratio: ratio(portfolio), benchmarkVolatility: benchmark, benchmarkRatio: ratio(benchmark) },
+            FIVE_YEARS,
+        ]);
+    });
+
+    it('should return an empty array for a fact sheet without benchmark', () => {
+        const volatility = ['Volatilidad histórica del portafolio', 'PortafolioBenchmark', 'Mes27.40%-', '1 año30.25%-', '5 años--'].join('\n');
+        expect(parseFactSheetRisk(`${WITHOUT_BENCHMARK}\n${volatility}`)).toEqual([]);
+        expect(parseFactSheetRisk(`${factSheet('Noviembre 30 de 2026', '1 año32.52%-', '5 años--')}\n${volatility}`)).toEqual([]);
+    });
+
+    it.each([
+        ['the volatility table', WITH_BENCHMARK],
+        ['the returns table', `Noviembre 30 de 2026\n${VOLATILITY}`],
+        ['both tables', 'Noviembre 30 de 2026'],
+    ])('should return an empty array without %s', (_case, text) => {
+        expect(parseFactSheetRisk(text)).toEqual([]);
+    });
+});
+
+describe('formatFactSheetRisk', () => {
+    const HEADER = '**Riesgo frente al benchmark** (rentabilidad efectiva anual dividida por volatilidad, según la ficha; más alto es mejor):';
+    const lines = (risk: PeriodRisk[]) => formatFactSheetRisk(risk).trimEnd().split('\n');
+
+    it('should return an empty string without periods', () => {
+        expect(formatFactSheetRisk([])).toBe('');
+    });
+
+    it('should write the header, a blank line and one line per period with its risk', () => {
+        expect(lines([
+            { period: '1 año', volatility: 30.25, ratio: 1.08, benchmarkVolatility: 39.43, benchmarkRatio: 1.15 },
+            { period: '5 años', volatility: 27.81, ratio: 0.92, benchmarkVolatility: 36.11, benchmarkRatio: 0.92 },
+        ])).toEqual([
+            HEADER,
+            '',
+            '- **1 año:** relación 1,08, con volatilidad de 30,25%. Benchmark: 1,15, con volatilidad de 39,43%. **Peor que el benchmark**',
+            '- **5 años:** relación 0,92, con volatilidad de 27,81%. Benchmark: 0,92, con volatilidad de 36,11%. **Igual al benchmark**',
+        ]);
+    });
+
+    it('should say that the portfolio is better than the benchmark, with 2 decimals', () => {
+        expect(lines([{ period: '1 año', volatility: 8, ratio: 1.5, benchmarkVolatility: 10.5, benchmarkRatio: 1 }])).toEqual([
+            HEADER,
+            '',
+            '- **1 año:** relación 1,50, con volatilidad de 8,00%. Benchmark: 1,00, con volatilidad de 10,50%. **Mejor que el benchmark**',
         ]);
     });
 });

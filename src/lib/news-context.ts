@@ -66,6 +66,7 @@ function normalizeTitle(title: string): string {
     return title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
+// Google News only gives headlines. The mark warns the model, so it does not invent the details.
 function formatNews({ title, source, date, link }: NewsItem): string {
-    return `- **${title}** (${source}, ${date}) [Fuente Noticia](${link})`;
+    return `- **${title}** (${source}, ${date}, solo titular) [Fuente Noticia](${link})`;
 }
