@@ -32,8 +32,9 @@ El modelo no sigue de forma confiable las indicaciones sobre el índice, así qu
 |---|---|---|
 | `MSCI Emerging Markets` | 10, `Mercados emergentes` | `Chips de Taiwán y Corea`: `TSMC Samsung SK Hynix chips`; `China`: `China stocks economy stimulus`; `India`: `India stocks Nifty` |
 | `MSCI ACWI` | 13, `Acciones globales` | `Tecnología e IA`: `technology stocks AI chips` |
+| `S&P 500` | 12, `Acciones de EE. UU.` | Ninguno |
 
-- MUST aplicar una fila solo si `benchmark` menciona su índice (sin distinguir mayúsculas) y las inversiones relevantes a las que la tabla asigna esa regla suman 50% o más. Los fondos mixtos mencionan `MSCI ACWI` con pesos pequeños
+- MUST aplicar una fila solo si `benchmark` menciona su índice (como palabras completas, sin distinguir mayúsculas ni signos: la ficha escribe `S&P; 500`) y las inversiones relevantes a las que la tabla asigna esa regla suman 50% o más. Los fondos mixtos mencionan `MSCI ACWI` con pesos pequeños
 - MUST crear la búsqueda del mercado, igual a la de la tabla, con la suma de los pesos de esas inversiones, y las de los temas con `weight: 0`
 - MUST agregar después de los temas la búsqueda `{ topic: 'Dólar en Colombia', query: 'dólar peso colombiano Banco de la República', edition: 'CO', weight: 0 }` si `benchmark` contiene `pesos colombianos` o `exposición cambiaria` (sin distinguir mayúsculas), aunque no aplique ninguna fila
 
@@ -59,6 +60,7 @@ El modelo no sigue de forma confiable las indicaciones sobre el índice, así qu
 - MUST contar cada inversión solo en la primera búsqueda que la cubre, en el orden de la respuesta y sin contar las búsquedas descartadas. Así los pesos no se repiten: si otra búsqueda cubre lo mismo, queda con peso 0 (contexto general)
 - SHOULD pedir en el prompt que las búsquedas vayan de la más directa a la más general
 - MUST descartar los elementos inválidos y conservar los demás: `topic` de 1 a 80 caracteres, `query` de 3 a 150, `edition` `CO` o `US`, `covers` array de strings; los textos se recortan (`trim`) y no pueden tener saltos de línea ni `<`, `>`, `[`, `]`
+- MUST quitar del `query` del modelo los años (de 2010 a 2099, como palabra completa; `Russell 2000` es un índice, no un año) y los espacios que sobren, antes de validar su longitud y de buscar repetidos: el modelo busca años pasados (`US stock market outlook 2024`)
 - MUST descartar queries repetidos (sin distinguir mayúsculas), conservando el primero; las del código van antes que las del modelo
 - MUST descartar las búsquedas del modelo cuyo `query` contenga, como palabras completas y sin distinguir mayúsculas ni tildes, el nombre de una acción que ya tiene búsqueda del código (`Grupo Cibest acciones` si la ficha trae `Grupo Cibest`): repiten el tema y gastan los cupos de los demás. Un nombre que solo es parte de otra palabra no cuenta
 - MUST descartar igual las que contengan el nombre del índice de la fila que aplica (`MSCI Emerging Markets ETF performance`)
@@ -90,7 +92,7 @@ El modelo no sigue de forma confiable las indicaciones sobre el índice, así qu
 | 9 | sector `Fondo Internacional` y nombre con `tech`, `tecnology` o `semiconductor` | `Tecnología` | `technology stocks outlook AI semiconductors` | US |
 | 10 | sector `Fondo Internacional` y nombre con `emerging`, `brazil` o la palabra `em` | `Mercados emergentes` | `emerging markets stocks` | US |
 | 11 | sector `Fondo Internacional` y nombre con `europe`, `euro` o la palabra `emu` | `Acciones europeas` | `European stocks outlook ECB` | US |
-| 12 | sector `Fondo Internacional` y nombre con la palabra `us` o con `s&p` o `sp 500` | `Acciones de EE. UU.` | `US stocks S&P 500 outlook` | US |
+| 12 | sector `Fondo Internacional` y nombre con la palabra `us` o con `s&p` o `sp 500` | `Acciones de EE. UU.` | `US stocks Wall Street` | US |
 | 13 | sector `Fondo Internacional` | `Acciones globales` | `global stocks Wall Street Fed` | US |
 | 14 | tipo `Acciones Colombia`, o sector `Cuasisoberano` o que termine en `Local` | el nombre | `"<nombre>" (acción OR resultados OR dividendo OR calificación)` | CO |
 | 15 | cualquier otra | el nombre | `"<nombre>" (stock OR earnings OR dividend OR rating)` | US |
@@ -107,7 +109,7 @@ El modelo no sigue de forma confiable las indicaciones sobre el índice, así qu
 | Regla | Archivo de test | Nombre del test | Estado |
 |-------|-----------------|-----------------|--------|
 | Índice: MUST aplicar una fila solo si se menciona su índice y sus inversiones suman 50% o más | `src/lib/news-planner.test.ts` | `"should match the benchmark ignoring case"`, `"should apply a row only when its exposures add up to 50% or more"`, `"should not add queries for %s"`, `"should not add queries without a benchmark"`, `"should create in the code the benchmark queries (%s)"` | COVERED |
-| Índice: MUST crear la búsqueda del mercado con la suma de los pesos, y las de los temas con peso 0 | `src/lib/news-planner.test.ts` | `"should add the market, the topics and the dollar of MSCI Emerging Markets"`, `"should add the market, the topic and the dollar of MSCI ACWI"`, `"should create in the code the benchmark queries (%s)"` | COVERED |
+| Índice: MUST crear la búsqueda del mercado con la suma de los pesos, y las de los temas con peso 0 | `src/lib/news-planner.test.ts` | `"should add the market, the topics and the dollar of MSCI Emerging Markets"`, `"should add the market, the topic and the dollar of MSCI ACWI"`, `"should add the market and the dollar of S&P 500, without topics"`, `"should create in the code the benchmark queries (%s)"` | COVERED |
 | Índice: MUST agregar la búsqueda del dólar, aunque no aplique ninguna fila | `src/lib/news-planner.test.ts` | `"should add the dollar once without a row when the benchmark mentions %s"`, `"should create in the code the benchmark queries (%s)"` | COVERED |
 | MUST llamar a `generate` una vez con el portafolio y sus inversiones | `src/lib/news-planner.test.ts` | `"should call generate once with the portfolio name and every relevant exposure"` | COVERED |
 | MUST excluir del prompt `Liquidez` y `Derivados` | `src/lib/news-planner.test.ts` | `"should exclude cash and derivatives from the prompt"` | COVERED |
@@ -123,11 +125,12 @@ El modelo no sigue de forma confiable las indicaciones sobre el índice, así qu
 | MUST decirle al modelo qué inversiones ya tienen búsqueda y qué proponer | — | Regla del prompt, sin test | MISSING |
 | MUST crear en el código las búsquedas del índice de referencia | `src/lib/news-planner.test.ts` | `"should create in the code the benchmark queries (%s)"` | COVERED |
 | MUST decirle al modelo el `topic` de las búsquedas del índice ya creadas (solo que se mencionan, no que no las repita) | `src/lib/news-planner.test.ts` | `"should tell the model the topics that already have a query"` | COVERED |
-| MUST contar esas inversiones, y las del mercado, solo en su búsqueda del código | `src/lib/news-planner.test.ts` | `"should search the issuer of the fact sheet even if the model proposes another company for it"`, `"should create queries only for the 3 heaviest stocks and count the others in the model queries"`, `"should count the exposures of the market only in its query"` | COVERED |
+| MUST contar esas inversiones, y las del mercado, solo en su búsqueda del código | `src/lib/news-planner.test.ts` | `"should search the issuer of the fact sheet even if the model proposes another company for it"`, `"should create queries only for the 3 heaviest stocks and count the others in the model queries"`, `"should count the exposures of the market only in its query"`, `"should count the S&P 500 funds only in the query of the market"` | COVERED |
 | MUST calcular `weight` con los pesos reales de `covers` | `src/lib/news-planner.test.ts` | `"should sum the real weights of the covered exposures"`, `"should ignore repeated and unknown names in covers and any weight given by the model"`, `"should ignore cash and derivatives in covers"`, `"should round the weight to 2 decimals"` | COVERED |
 | MUST contar cada inversión solo en la primera búsqueda válida que la cubre | `src/lib/news-planner.test.ts` | `"should count each exposure only in the first query that covers it"`, `"should count both types of a repeated name only in the first query that covers it"`, `"should not count the exposures covered by a discarded %s query"` | COVERED |
 | SHOULD pedir el orden de las búsquedas | — | Regla del prompt, sin test | MISSING |
 | MUST descartar los elementos inválidos y conservar los demás (`[SENTINEL]` respuesta no confiable) | `src/lib/news-planner.test.ts` | `"should discard an element with %s and keep the others"`, `"should accept texts at the length limits"`, `"should trim the texts"` | COVERED |
+| MUST quitar los años y los espacios que sobren del `query` del modelo, antes de validar la longitud y buscar repetidos | `src/lib/news-planner.test.ts` | `"should remove the years and extra spaces of the model query "%s""`, `"should keep the number that is not a year in "%s""`, `"should keep the years of the topic and of the queries of the code"`, `"should validate the length of the query without its years"`, `"should fall back to the table when every query has only years"`, `"should discard queries that are repeated without their years"` | COVERED |
 | MUST descartar queries repetidos, conservando el primero | `src/lib/news-planner.test.ts` | `"should discard repeated queries ignoring case and keep the first one"`, `"should keep the query of the code when the model repeats it"`, `"should keep the benchmark query of the code when the model repeats it"` | COVERED |
 | MUST descartar las búsquedas del modelo que nombran una acción con búsqueda del código | `src/lib/news-planner.test.ts` | `"should discard a model query that names the stock %s: %s"`, `"should keep a model query without the whole name of the stock %s: %s"`, `"should keep a model query that names the stock only in its topic"`, `"should keep a model query that names a stock without a query of the code"`, `"should not count the exposures covered by a discarded query that names a stock"`, `"should return the whole table when every model query names a stock"` | COVERED |
 | MUST descartar las búsquedas del modelo que nombran el índice de la fila que aplica | `src/lib/news-planner.test.ts` | `"should discard a model query that names the benchmark %s: %s"`, `"should keep a model query when %s"`, `"should return the whole table when every model query names the benchmark"` | COVERED |
@@ -161,3 +164,4 @@ El modelo no sigue de forma confiable las indicaciones sobre el índice, así qu
 | 2026-12-28 | El prompt incluye el índice de referencia y cómo usarlo |
 | 2026-12-28 | Las búsquedas no usan el nombre del índice (`MSCI ACWI` traía informes de otros fondos) y se descartan las que repiten una acción ya buscada |
 | 2026-12-28 | El código crea las búsquedas del índice de referencia: en producción el modelo buscó "MSCI Emerging Markets ETF performance" y ninguna noticia sirvió |
+| 2026-12-28 | Se agrega el S&P 500 a los índices, la regla 12 busca `US stocks Wall Street` y se quitan los años de las búsquedas del modelo: para Acciones USA buscó "US stock market outlook 2024" |

@@ -55,6 +55,7 @@ const INDEXES = [
         market: 'Acciones globales',
         topics: [{ topic: 'Tecnología e IA', query: 'technology stocks AI chips' }],
     },
+    { name: 'S&P 500', market: 'Acciones de EE. UU.', topics: [] },
 ];
 
 const round = (weight: number) => Math.round(weight * 100) / 100;
@@ -98,7 +99,8 @@ function planBenchmark(benchmark: string | null, relevant: Exposure[]): Benchmar
     for (const { name, market, topics } of INDEXES) {
         const covered = relevant.filter(exposure => planExposure(exposure).topic === market);
         const weight = round(covered.reduce((sum, exposure) => sum + exposure.weight, 0));
-        if (!text.includes(name.toLowerCase()) || weight < MIN_MARKET_WEIGHT) continue;
+        // By words, because the fact sheet writes "S&P; 500"
+        if (!toWords(text).includes(toWords(name)) || weight < MIN_MARKET_WEIGHT) continue;
         const themes = topics.map((topic): NewsQuery => ({ ...topic, edition: 'US', weight: 0 }));
         return { indexName: name, covered, market: [{ ...planExposure(covered[0]), weight }], context: [...themes, ...dollar] };
     }
@@ -184,11 +186,17 @@ function parseQuery(item: unknown): (Omit<NewsQuery, 'weight'> & { covers: Set<s
     if (typeof item !== 'object' || item === null) return null;
     const { topic: rawTopic, query: rawQuery, edition, covers } = item as Record<string, unknown>;
     const topic = parseText(rawTopic, 1, 80);
-    const query = parseText(rawQuery, 3, 150);
+    const query = parseText(removeYears(rawQuery), 3, 150);
     if (!topic || !query || (edition !== 'CO' && edition !== 'US')) return null;
     if (!Array.isArray(covers) || !covers.every(name => typeof name === 'string')) return null;
 
     return { topic, query, edition, covers: new Set(covers.map(name => name.trim().toLowerCase())) };
+}
+
+/** The model adds past years even if the prompt asks not to. "Russell 2000" is an index, not a year. */
+function removeYears(query: unknown): unknown {
+    if (typeof query !== 'string') return query;
+    return query.replace(/(?<![\p{L}\p{N}])20[1-9]\d(?![\p{L}\p{N}])/gu, '').replace(/ {2,}/g, ' ');
 }
 
 function parseText(value: unknown, min: number, max: number): string | null {
@@ -225,7 +233,7 @@ function planExposure({ name, type, sector }: Exposure): Omit<NewsQuery, 'weight
     if (isGlobalFund && /tech|tecnology|semiconductor/i.test(name)) return theme('Tecnología', 'technology stocks outlook AI semiconductors', 'US');
     if (isGlobalFund && /emerging|brazil|\bem\b/i.test(name)) return theme('Mercados emergentes', 'emerging markets stocks', 'US');
     if (isGlobalFund && /europe|euro|\bemu\b/i.test(name)) return theme('Acciones europeas', 'European stocks outlook ECB', 'US');
-    if (isGlobalFund && /\bus\b|s&p|sp 500/i.test(name)) return theme('Acciones de EE. UU.', 'US stocks S&P 500 outlook', 'US');
+    if (isGlobalFund && /\bus\b|s&p|sp 500/i.test(name)) return theme('Acciones de EE. UU.', 'US stocks Wall Street', 'US');
     if (isGlobalFund) return theme('Acciones globales', 'global stocks Wall Street Fed', 'US');
 
     const isColombian = type === 'Acciones Colombia' || sector === 'Cuasisoberano' || sector.endsWith('Local');

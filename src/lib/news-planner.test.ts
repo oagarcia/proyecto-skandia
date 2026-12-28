@@ -268,6 +268,54 @@ describe('planNewsQueries - response', () => {
         ]);
     });
 
+    it.each([
+        ['US stock market outlook 2024', 'US stock market outlook'],
+        ['2025 Fed rates', 'Fed rates'],
+        ['Fed 2024 rates', 'Fed rates'],
+        ['bonos 2010 tasas 2099 inflación', 'bonos tasas inflación'],
+        ['  Fed   rates  2026 ', 'Fed rates'],
+    ])('should remove the years and extra spaces of the model query "%s"', async (query, expected) => {
+        expect(await plan([item({ query })])).toEqual([{ topic: 'Tema', query: expected, edition: 'CO', weight: 7.44 }]);
+    });
+
+    it.each(['Russell 2000 stocks', 'tasas 1999', 'tasas 2009', 'tasas 2100', 'top 500 empresas', 'meta 12024 pesos', 'meta 20245 pesos', 'resultados FY2024', 'resultados 2024Q1'])(
+        'should keep the number that is not a year in "%s"', async query => {
+            expect((await plan([item({ query })])).map(result => result.query)).toEqual([query]);
+        },
+    );
+
+    it('should keep the years of the topic and of the queries of the code', async () => {
+        const exposures = [exposure('Emisor 2030', 'Acciones Colombia', 'Real Local', 40)];
+        expect(await plan([item({ topic: 'Tasas 2026', covers: [] })], { ...INPUT, exposures })).toEqual([
+            { topic: 'Emisor 2030', query: '"Emisor 2030" (acción OR resultados OR dividendo OR calificación)', edition: 'CO', weight: 40 },
+            { topic: 'Tasas 2026', query: 'consulta de prueba', edition: 'CO', weight: 0 },
+        ]);
+    });
+
+    it('should validate the length of the query without its years', async () => {
+        const long = 'q'.repeat(150);
+        const result = await plan([
+            item({ query: `${long} 2024` }), item({ query: 'ab 2024' }), item({ query: '2024' }), item({ query: ' 2024 2025 ' }), item({ query: 'abc 2024', covers: [] }),
+        ]);
+        expect(result.map(({ query }) => query)).toEqual([long, 'abc']);
+    });
+
+    it('should fall back to the table when every query has only years', async () => {
+        expect(await plan([item({ query: '2024' }), item({ query: '2024 2025' })])).toEqual(planFromTable(INPUT));
+    });
+
+    it('should discard queries that are repeated without their years', async () => {
+        const result = await plan([
+            item({ topic: 'Primero', query: 'Fed rates 2024', covers: [] }),
+            item({ topic: 'Repetido', query: 'fed 2025 RATES' }),
+            item({ topic: 'Otro', query: 'otra consulta' }),
+        ]);
+        expect(result).toEqual([
+            { topic: 'Otro', query: 'otra consulta', edition: 'CO', weight: 7.44 },
+            { topic: 'Primero', query: 'Fed rates', edition: 'CO', weight: 0 },
+        ]);
+    });
+
     it.each([true, false, 'true'])('should ignore a company field with value %j in the response', async company => {
         expect(await plan([item({ query: 'Empresa Zeta', company })]))
             .toEqual([{ topic: 'Tema', query: 'Empresa Zeta', edition: 'CO', weight: 7.44 }]);
@@ -455,7 +503,7 @@ describe('planFromTable', () => {
         9: { topic: 'Tecnología', query: 'technology stocks outlook AI semiconductors', edition: 'US' },
         10: { topic: 'Mercados emergentes', query: 'emerging markets stocks', edition: 'US' },
         11: { topic: 'Acciones europeas', query: 'European stocks outlook ECB', edition: 'US' },
-        12: { topic: 'Acciones de EE. UU.', query: 'US stocks S&P 500 outlook', edition: 'US' },
+        12: { topic: 'Acciones de EE. UU.', query: 'US stocks Wall Street', edition: 'US' },
         13: { topic: 'Acciones globales', query: 'global stocks Wall Street Fed', edition: 'US' },
     };
     const ruleFor = (rule: number, name: string) => FIXED_RULES[rule] ?? (rule === 14 ? local(name) : foreign(name));
@@ -569,11 +617,20 @@ describe('benchmark queries', () => {
     const MIXED = 'Indice compuesto por: 5% IBR Overnight, 14% COLTES, 6% Indice Colcap, 14% iShares MSCI ACWI ETF, 15% Descobertura dólar (TRM)';
     const EUROPE = 'El índice de referencia es un benchmark teórico compuesto por el índice accionario MSCI EUROPE INDEX al 95%, IBR Overnight al 5% y exposición cambiaria a dólar del 30%';
 
+    const USA = 'El índice de referencia es un benchmark teórico compuesto por el índice accionario S&P; 500 en un 95%, IBR Overnight al 5% y exposición cambiaria a dólar del 30%';
+
     const fund = (name: string, weight: number) => exposure(name, 'Rv. Internacional', 'Fondo Internacional', weight);
     const emerging = (weight: number) => fund('Vanguard Emerging Markets Etf', weight);
     const world = (weight: number) => fund('Jpmorgan Global Research Etf', weight);
     const stock = (name: string, weight: number) => exposure(name, 'Acciones Colombia', 'Real Local', weight);
+    // Inversiones reales de Acciones USA: suman 81.78
+    const US_FUNDS = [
+        fund('Vanguard S&P 500 Etf Voo', 39.92), fund('Jpmorgan Us Research Enhanced Index Equity Esg', 16.89), fund('Invesco Sp 500 Ucits Etf', 11.94),
+        fund('Ishares Core S&P 500 Ucits Etf', 11.31), fund('Ishares Us Equity Factor Rotation Active Etf', 1.72),
+    ];
+    const US_TECH = fund('Tecnology Select Sect Spdr', 1.54);
 
+    const usMarket = (weight: number): NewsQuery => ({ topic: 'Acciones de EE. UU.', query: 'US stocks Wall Street', edition: 'US', weight });
     const emergingMarket = (weight: number): NewsQuery => ({ topic: 'Mercados emergentes', query: 'emerging markets stocks', edition: 'US', weight });
     const worldMarket = (weight: number): NewsQuery => ({ topic: 'Acciones globales', query: 'global stocks Wall Street Fed', edition: 'US', weight });
     const CHIPS: NewsQuery = { topic: 'Chips de Taiwán y Corea', query: 'TSMC Samsung SK Hynix chips', edition: 'US', weight: 0 };
@@ -597,6 +654,12 @@ describe('benchmark queries', () => {
             expect(table(GLOBAL, world(60.1), fund('Fondo Mundial', 30.2))).toEqual([worldMarket(90.3), TECH, DOLLAR, GENERAL]);
         });
 
+        it('should add the market and the dollar of S&P 500, without topics', () => {
+            expect(table(USA, ...US_FUNDS, US_TECH)).toEqual([
+                usMarket(81.78), { topic: 'Tecnología', query: 'technology stocks outlook AI semiconductors', edition: 'US', weight: 1.54 }, DOLLAR, GENERAL,
+            ]);
+        });
+
         it('should match the benchmark ignoring case', () => {
             expect(table('msci emerging markets EN PESOS COLOMBIANOS', emerging(95))).toEqual([emergingMarket(95), CHIPS, CHINA, INDIA, DOLLAR, GENERAL]);
             expect(table('Msci Acwi con EXPOSICIÓN CAMBIARIA', world(95))).toEqual([worldMarket(95), TECH, DOLLAR, GENERAL]);
@@ -612,7 +675,10 @@ describe('benchmark queries', () => {
             ['MSCI ACWI with emerging market funds', 'MSCI ACWI', [emerging(60), world(40)]],
             ['MSCI Emerging Markets with global funds', 'MSCI Emerging Markets', [world(60), emerging(40)]],
             ['weight that comes from cash', 'MSCI ACWI', [world(40), exposure('Fondo Efectivo', 'Liquidez', 'Fondo Internacional', 60)]],
-            ['another benchmark', 'S&P 500 al 100%', [world(95)]],
+            ['S&P 500 with global funds', 'S&P 500 al 100%', [world(95)]],
+            ['another S&P benchmark', 'S&P; Global 1200 Information Technology 4.5/22.5/45 Capped Index', US_FUNDS],
+            ['a number that only starts with 500', 'S&P 5000 al 100%', US_FUNDS],
+            ['a longer word that starts with ACWI', 'MSCI ACWIX al 100%', [world(95)]],
         ])('should not add queries for %s', (_case, benchmark, exposures) => {
             expect(table(benchmark, ...exposures)).toEqual(table(null, ...exposures));
         });
@@ -643,6 +709,11 @@ describe('benchmark queries', () => {
         it.each<[string, string | null, Exposure[], NewsQuery[]]>([
             ['MSCI Emerging Markets', EMERGING, [emerging(95)], [emergingMarket(95), CHIPS, CHINA, INDIA, DOLLAR]],
             ['MSCI ACWI', GLOBAL, [world(60.1), fund('Fondo Mundial', 30.2)], [worldMarket(90.3), TECH, DOLLAR]],
+            ['S&P 500', USA, [...US_FUNDS, US_TECH], [usMarket(81.78), DOLLAR]],
+            ['S&P 500 in lowercase', 's&p 500 al 95%', US_FUNDS, [usMarket(81.78)]],
+            ['S&P 500 between signs', 'Índice "S&P 500", al 95%', US_FUNDS, [usMarket(81.78)]],
+            ['S&P 500 under 50%', USA, [US_FUNDS[0]], [DOLLAR]],
+            ['MSCI ACWI with signs', 'MSCI; ACWI, al 95%', [world(95)], [worldMarket(95), TECH]],
             ['only the dollar', EUROPE, [fund('Vanguard Ftse Europe Etf', 90)], [DOLLAR]],
             ['a mixed fund', MIXED, [world(14)], []],
             ['a weight under 50%', 'MSCI ACWI', [world(49.99)], []],
@@ -671,20 +742,31 @@ describe('benchmark queries', () => {
                 .toEqual([['Acciones globales', 80], ['Modelo', 7.44], ['Tecnología e IA', 0]]);
         });
 
+        it('should count the S&P 500 funds only in the query of the market', async () => {
+            const covers = [...US_FUNDS, US_TECH].map(({ name }) => name);
+            expect(summary(await plan(USA, [...US_FUNDS, US_TECH], [item({ topic: 'Modelo', covers })])))
+                .toEqual([['Acciones de EE. UU.', 81.78], ['Modelo', 1.54], ['Dólar en Colombia', 0]]);
+        });
+
         it.each<[string, string, Exposure]>([
             ['MSCI Emerging Markets', 'MSCI Emerging Markets ETF performance', emerging(95)],
             ['MSCI Emerging Markets', 'outlook "msci EMERGING markets", 2026', emerging(95)],
             ['MSCI ACWI', 'fondos msci acwi', world(95)],
+            ['S&P; 500', 'S&P 500 outlook', fund('Vanguard S&P 500 Etf Voo', 95)],
+            ['S&P 500', 'rally "s&p 500" stocks', fund('Vanguard S&P 500 Etf Voo', 95)],
         ])('should discard a model query that names the benchmark %s: %s', async (benchmark, query, holding) => {
             const result = await plan(benchmark, [holding], [item({ query, covers: [] }), item({ topic: 'Otro', query: 'otra consulta', covers: [] })]);
-            expect(result.map(({ query: text }) => text)).not.toContain(query);
+            // Igual que si el modelo no la hubiera propuesto
+            expect(result).toEqual(await plan(benchmark, [holding]));
             expect(result.at(-1)).toEqual(OTHER);
         });
 
-        it.each<[string, string, Exposure[], string]>([
+        it.each<[string, string | null, Exposure[], string]>([
             ['the name is part of another word', 'MSCI ACWI', [world(95)], 'MSCI ACWIX fund'],
             ['it names only the market', 'MSCI Emerging Markets', [emerging(95)], 'emerging markets rally'],
             ['the row of that benchmark does not apply', MIXED, [world(14)], 'MSCI ACWI outlook'],
+            ['its number only starts with 500', 'S&P 500', US_FUNDS, 'S&P 5000 fund'],
+            ['it names the S&P 500 and there is no benchmark', null, US_FUNDS, 'S&P 500 outlook'],
             ['another row applies', 'MSCI Emerging Markets', [emerging(95)], 'MSCI ACWI outlook'],
         ])('should keep a model query when %s', async (_case, benchmark, exposures, query) => {
             expect((await plan(benchmark, exposures, [item({ query, covers: [] })])).map(result => result.query)).toContain(query);
@@ -693,6 +775,7 @@ describe('benchmark queries', () => {
         it('should keep the benchmark query of the code when the model repeats it', async () => {
             const response = [
                 item({ topic: 'Repetido', query: 'china stocks ECONOMY stimulus', covers: ['Empresa Zeta'] }),
+                item({ topic: 'Con año', query: 'India stocks Nifty 2025', covers: ['Empresa Zeta'] }),
                 item({ topic: 'Otro', query: 'otra consulta', covers: ['Empresa Zeta'] }),
             ];
             expect(summary(await plan('MSCI Emerging Markets', [emerging(80), ZETA], response)))
