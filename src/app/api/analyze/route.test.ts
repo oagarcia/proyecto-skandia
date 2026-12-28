@@ -64,7 +64,7 @@ const collectText = (value: unknown): string => {
     return value && typeof value === 'object' ? Object.values(value).map(collectText).join('\n') : '';
 };
 
-function post(name: string, model?: string) {
+function post(name: string, model?: string, portfolio: Record<string, unknown> = {}) {
     return POST(new Request('http://localhost/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-forwarded-for': `10.0.0.${++requestCount}` },
@@ -75,6 +75,7 @@ function post(name: string, model?: string) {
                 risk: 'Alto',
                 value: '1000',
                 returns: { daily: '0.11%', monthly: '-2.22%', sixMonths: '3.33%', yearly: '44.44%' },
+                ...portfolio,
             },
             apiKey: API_KEY,
             model,
@@ -82,9 +83,9 @@ function post(name: string, model?: string) {
     }));
 }
 
-async function analyzeAndGetPrompt(name = WITH_SYMBOLS): Promise<string> {
+async function analyzeAndGetPrompt(name = WITH_SYMBOLS, portfolio: Record<string, unknown> = {}): Promise<string> {
     geminiCalls.length = 0;
-    const response = await post(name, 'gemini-2.5-flash-lite');
+    const response = await post(name, 'gemini-2.5-flash-lite', portfolio);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ success: true, analysis: expect.stringContaining('# Análisis') });
     expect(geminiCalls).toHaveLength(1);
@@ -432,14 +433,41 @@ describe('POST /api/analyze - time limits', () => {
 });
 
 describe('POST /api/analyze - returns', () => {
+    /** El valor va en la misma línea que su etiqueta y sin otro porcentaje en medio. */
+    const labeled = (label: string, value: string) => new RegExp(`${label}[^\\n%]*?(?<![\\d.,-])${value}(?![\\d.,]*\\d)`);
+
     it.each([
-        ['Último día', '0.11%'],
-        ['Últimos 30 días', '-2.22%'],
-        ['Últimos 180 días', '3.33%'],
-        ['Últimos 365 días', '44.44%'],
+        ['Último día', '0,11%'],
+        ['Últimos 30 días', '-2,22%'],
+        ['Últimos 180 días', '3,33%'],
+        ['Últimos 365 días', '44,44%'],
     ])('should label "%s" next to its return %s', async (label, value) => {
-        // En la misma línea y sin otro porcentaje en medio
-        expect(await analyzeAndGetPrompt()).toMatch(new RegExp(`${label}[^\\n%]*?(?<![\\d.-])${value.replace('.', '\\.')}`));
+        expect(await analyzeAndGetPrompt()).toMatch(labeled(label, value));
+    });
+
+    it('should write the returns with 2 decimals and a decimal comma', async () => {
+        const prompt = await analyzeAndGetPrompt(WITH_SYMBOLS, {
+            returns: { daily: '-0.006596%', monthly: '-2.65027%', sixMonths: '8%', yearly: '12.3%' },
+        });
+        expect(prompt).toMatch(labeled('Último día', '-0,01%'));
+        expect(prompt).toMatch(labeled('Últimos 30 días', '-2,65%'));
+        expect(prompt).toMatch(labeled('Últimos 180 días', '8,00%'));
+        expect(prompt).toMatch(labeled('Últimos 365 días', '12,30%'));
+        for (const raw of ['0.006596', '2.65027', '12.3%']) expect(prompt).not.toContain(raw);
+    });
+
+    it('should send a return that is not a percentage without changes', async () => {
+        const prompt = await analyzeAndGetPrompt(WITH_SYMBOLS, {
+            returns: { daily: 'No disponible', monthly: '-2.65027%', sixMonths: 'N.A.', yearly: '8%' },
+        });
+        expect(prompt).toMatch(labeled('Último día', 'No disponible'));
+        expect(prompt).toMatch(labeled('Últimos 30 días', '-2,65%'));
+        expect(prompt).toMatch(labeled('Últimos 180 días', 'N\\.A\\.'));
+        expect(prompt).not.toContain('NaN');
+    });
+
+    it.each([['a string', '4567.89'], ['a number', 4567.89]])('should present the portfolio value as "Valor actual" when it is %s', async (_case, value) => {
+        expect(removeNewsBlocks(await analyzeAndGetPrompt(WITH_SYMBOLS, { value }))).toMatch(/Valor actual[^\n]*4567\.89/);
     });
 
     it.each([['with', PDF.toString('base64')], ['without', null]])('should not mention YTD %s a PDF', async (_case, pdfBase64) => {

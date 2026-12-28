@@ -38,6 +38,14 @@ async function fetchGoogleNews(portfolioName: string, exposures: Exposure[], gen
     }
 }
 
+/** "-2.65027%" becomes "-2,65%". Any other text is returned as is. */
+function formatPercent(text: string): string {
+    if (!/^-?\d+(?:\.\d+)?%$/.test(text)) return text;
+    // "+ 0" turns -0 into 0
+    const rounded = Math.round(parseFloat(text) * 100) / 100 + 0;
+    return `${rounded.toFixed(2).replace('.', ',')}%`;
+}
+
 /** Puts the verified data under the title of a section, or at the start if the model did not write it. */
 function insertInSection(analysis: string, section: number, text: string): string {
     if (!text) return analysis;
@@ -135,20 +143,20 @@ export async function POST(request: Request) {
 Nombre: ${portfolio.name}
 Tipo: ${portfolio.type}
       Perfil de Riesgo: ${portfolio.risk}
-Valor: ${portfolio.value} Millones COP
+Valor actual: ${portfolio.value} Millones COP (Skandia lo publica a diario: es más reciente que el de la ficha técnica)
 
 Rentabilidades más recientes publicadas por Skandia (variación real de cada periodo, sin anualizar):
-- Último día: ${portfolio.returns.daily}
-- Últimos 30 días: ${portfolio.returns.monthly}
-- Últimos 180 días: ${portfolio.returns.sixMonths}
-- Últimos 365 días: ${portfolio.returns.yearly}
+- Último día: ${formatPercent(portfolio.returns.daily)}
+- Últimos 30 días: ${formatPercent(portfolio.returns.monthly)}
+- Últimos 180 días: ${formatPercent(portfolio.returns.sixMonths)}
+- Últimos 365 días: ${formatPercent(portfolio.returns.yearly)}
 `;
 
         const parts: Part[] = [];
 
         if (pdfBase64) {
             console.log('[Analysis] PDF fetched successfully. Attaching to prompt.');
-            prompt += `\n\nHe adjuntado la "Ficha Técnica" oficial(PDF) de este portafolio.Por favor, utiliza los datos de este PDF(composiciones, comentarios del gestor, gráficos históricos, comisiones, etc.) para proporcionar un análisis mucho más detallado y preciso.Prioriza los datos del PDF si entran en conflicto con el resumen anterior, salvo en las rentabilidades.
+            prompt += `\n\nHe adjuntado la "Ficha Técnica" oficial(PDF) de este portafolio.Por favor, utiliza los datos de este PDF(composiciones, comentarios del gestor, gráficos históricos, comisiones, etc.) para proporcionar un análisis mucho más detallado y preciso.Prioriza los datos del PDF si entran en conflicto con el resumen anterior, salvo en las rentabilidades y en el valor actual del portafolio. El valor de la ficha es el de su fecha de corte.
 
 Cómo leer las rentabilidades:
 - Las de la ficha son efectivas anuales y llegan hasta su fecha de corte. Las del resumen anterior son variaciones reales y más recientes. Miden cosas distintas: no son un conflicto, no las compares entre sí ni las pongas en la misma tabla.
@@ -206,7 +214,7 @@ La app mostrará las rentabilidades debajo del título de la sección 2 y el rie
       - Por cada noticia escribe:
         - El título en negrita y su fecha
         - Inversión afectada: nombre y peso en el portafolio
-        - Efecto: Positivo o Negativo, y por qué. Descarta las noticias neutras o sin un efecto claro.
+        - Efecto: Positivo o Negativo para esa inversión, y por qué. Si la noticia trata de otra empresa (por ejemplo, el vendedor en una compra), no le atribuyas a la inversión los beneficios de esa empresa. Descarta las noticias neutras, sin un efecto claro o sobre operaciones pequeñas frente al tamaño de la empresa.
         - Los datos negativos que traiga la noticia (por ejemplo, más provisiones o menores márgenes), aunque su efecto general sea positivo. Si no trae, no escribas nada al respecto.
         - Su identificador, tal como aparece en el contexto: [N1]. La app lo convierte en el enlace. NO escribas URLs.
       - Las marcadas como "solo titular", o con "No se pudo cargar el detalle", no traen más texto: di solo lo que afirma el titular. NO inventes causas, cifras ni detalles que no estén en el texto de la noticia; si el titular no permite saber el efecto, descarta la noticia.
