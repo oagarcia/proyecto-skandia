@@ -2,7 +2,7 @@
 
 **Archivo:** `src/lib/pdf-parser.ts`
 **Creada:** 2026-04-14
-**Última revisión:** 2026-10-03
+**Última revisión:** 2026-12-27
 **Estado:** ACTIVE
 
 ## Propósito
@@ -29,7 +29,12 @@ Extrae los nombres de los principales holdings (inversiones) desde el PDF de la 
 - MUST retornar `[]` (array vacío, sin lanzar excepción) si ocurre cualquier error durante el parseo
 - MUST retornar máximo 10 holdings (el proceso de captura se detiene al llegar a 10)
 - SHOULD extraer solo líneas que terminen en un porcentaje (ej: `33.09%`) como holdings candidatos
-- SHOULD limpiar el nombre eliminando porcentajes finales y palabras clave de tipo de inversión (`Rv. Internacional`, `Derivados`, `Liquidez`, etc.)
+- MUST retornar solo el nombre del emisor. Cada fila del PDF trae nombre, tipo de inversión, sector y porcentaje, normalmente pegados (`Ecopetrol S.A.Acciones ColombiaReal Local7.44%`, `Citibank NaLiquidezFinanciero Internacional< 0.01%`):
+  - Tipos: `Acciones Colombia`, `Rv. Internacional`, `Rf. Internacional`, `Deuda Privada`, `Deuda Pública`, `Liquidez`, `Alternativos`, `Commodity`, `Derivados`
+  - Se corta en la última aparición de un tipo, porque el nombre puede contener uno: `Fic Cerrado Ashmore Acciones Colombia  LatamAcciones ColombiaFondo Local3.76%` → `Fic Cerrado Ashmore Acciones Colombia Latam`
+  - Los espacios repetidos del nombre se reducen a uno
+- MUST quitar el sufijo legal del final del nombre (`S.A.`, `S A`, `S.A. E` y `S`, estos dos últimos truncados por el PDF), porque las noticias no lo usan: `Grupo Cibest S A` → `Grupo Cibest`, `Interconexion Electrica S.A. E` → `Interconexion Electrica`, `Empresa De Energia De Bogota S` → `Empresa De Energia De Bogota`. No se quita si es parte de una palabra (`Ishares`, `Repsa`)
+- MUST omitir los nombres repetidos, conservando el orden de la primera aparición; los repetidos no cuentan para el máximo de 10
 - SHOULD filtrar líneas de ruido con nombre de 3 caracteres o menos
 - MAY retornar menos de 10 holdings si el PDF tiene menos entradas en esa sección
 
@@ -64,7 +69,11 @@ Extrae los nombres de los principales holdings (inversiones) desde el PDF de la 
 | MUST retornar [] en error de parseo | `src/lib/pdf-parser.test.ts` | `"should return empty array on parse error without throwing"` | COVERED |
 | MUST limitar a 10 holdings máximo | `src/lib/pdf-parser.test.ts` | `"should return at most 10 holdings"` | COVERED |
 | SHOULD extraer holdings de líneas con % | `src/lib/pdf-parser.test.ts` | `"should extract holdings from lines ending in percentage"` | COVERED |
-| SHOULD limpiar tipo de inversión del nombre | `src/lib/pdf-parser.test.ts` | `"should strip type keywords from holding names"` | COVERED |
+| MUST retornar solo el nombre del emisor | `src/lib/pdf-parser.test.ts` | `"should return only the issuer name of "%s""`, `"should return the exact names of a published fact sheet"`, `"should cut the name at the investment type "%s""`, `"should strip type keywords from holding names"` | COVERED |
+| MUST cortar en la última aparición de un tipo | `src/lib/pdf-parser.test.ts` | `"should cut the name at the last investment type"` | COVERED |
+| MUST reducir a uno los espacios repetidos del nombre | `src/lib/pdf-parser.test.ts` | `"should collapse repeated spaces in the name"` | COVERED |
+| MUST quitar el sufijo legal, salvo si es parte de una palabra | `src/lib/pdf-parser.test.ts` | `"should remove the legal suffix "%s""`, `"should not remove letters that are not a legal suffix from "%s""` | COVERED |
+| MUST omitir los nombres repetidos, sin contarlos para el máximo de 10 | `src/lib/pdf-parser.test.ts` | `"should omit repeated names keeping the order of first appearance"`, `"should return the first 10 names without counting repeated ones"` | COVERED |
 | hasHoldingsData MUST retornar true con al menos un holding | `src/lib/pdf-parser.test.ts` | `"should return true when the section has at least one holding row"` | COVERED |
 | hasHoldingsData MUST retornar false con marcador sin filas | `src/lib/pdf-parser.test.ts` | `"should return false when the section marker is present but has no holding rows"` | COVERED |
 | hasHoldingsData MUST retornar false sin marcador | `src/lib/pdf-parser.test.ts` | `"should return false when the section marker is missing"` | COVERED |
@@ -85,3 +94,4 @@ Extrae los nombres de los principales holdings (inversiones) desde el PDF de la 
 |-------|--------|
 | 2026-04-14 | Spec inicial creada |
 | 2026-10-03 | `hasHoldingsSection`/`pdfHasHoldingsSection` reemplazadas por `hasHoldingsData`/`pdfHasHoldingsData`: el marcador solo no basta porque los meses sin publicar traen una plantilla vacía con el título; ahora se exige al menos un holding extraído |
+| 2026-12-27 | Los nombres salen sin tipo, sector, porcentaje ni sufijo legal, y sin repetidos. Antes salían pegados (`Ecopetrol S.A.Acciones ColombiaReal Local7.44%`) y Google News no encontraba nada |

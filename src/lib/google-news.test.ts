@@ -6,7 +6,7 @@ import { searchGoogleNews } from './google-news';
 
 const SECRET = 'connect ECONNREFUSED 10.0.0.5:8443';
 const COLOMBIA = { hl: 'es-419', gl: 'CO', ceid: 'CO:es-419' };
-const UNITED_STATES = { hl: 'en', gl: 'US', ceid: 'US:en' };
+const UNITED_STATES = { hl: 'en-US', gl: 'US', ceid: 'US:en' };
 
 /** `null` omite la etiqueta */
 interface FeedItem { title?: string; link?: string; pubDate?: string | null; source?: string | null }
