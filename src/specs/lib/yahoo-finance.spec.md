@@ -34,9 +34,14 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 - MUST retornar string vacío si `symbols` está vacío, sin lanzar un browser
 - MUST retornar string vacío si no se puede lanzar el browser, sin lanzar excepción
 
+*Precio:*
+- MUST incluir el precio, el cambio y el porcentaje de cambio que la página muestra en `[data-testid="qsp-price"]`, `[data-testid="qsp-price-change"]` y `[data-testid="qsp-price-change-percent"]`. Cada uno contiene un `<number-flow-svelte>` con un `<style>` y un `<span>` con el valor; el resultado solo lleva el valor (`82.57`), nunca el CSS
+- MUST mostrar el porcentaje entre un solo par de paréntesis: `CAMBIO: +0.91 (+1.11%)`, aunque la página ya lo entregue como `(+1.11%)`
+- MUST usar `N/A` para cada dato que no esté en la página
+
 *Noticias:*
 - MUST incluir como máximo `settings.maxNewsToAnalyze` noticias por símbolo
-- MUST abrir solo los artículos cuya URL tenga hostname `finance.yahoo.com` y pathname que empiece por `/news/` o `/m/`; las demás noticias se descartan, incluidas las URLs malformadas
+- MUST abrir solo los artículos cuya URL tenga hostname `finance.yahoo.com` y pathname que empiece por `/news/` o `/m/`, o de la forma `/<sección>[/<subsección>...]/articles/<artículo>` (ej: `/markets/stocks/articles/x-123.html`, `/real-estate/articles/y-456.html`), con una a tres secciones formadas solo por minúsculas, dígitos y guiones; las demás noticias se descartan, incluidas las URLs malformadas
 - MUST conservar el símbolo y sus demás noticias si falla la carga de un artículo
 
 *Manejo de browser:*
@@ -71,8 +76,11 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 | MUST retornar string vacío si `symbols` está vacío, sin lanzar un browser | `src/lib/yahoo-finance.test.ts` | `"should return an empty string without launching a browser when symbols is empty"` | COVERED |
 | MUST retornar string vacío si no se puede lanzar el browser | `src/lib/yahoo-finance.test.ts` | `"should return an empty string when the browser cannot be launched"` | COVERED |
 | Sin precio o sin noticias no es un fallo | `src/lib/yahoo-finance.test.ts` | `"should keep a symbol without price or news"` | COVERED |
+| MUST incluir el precio, el cambio y el porcentaje, sin el CSS | `src/lib/yahoo-finance.test.ts` | `"should include the price %s, change %s and percent %s without the CSS"` | COVERED |
+| MUST mostrar el porcentaje entre un solo par de paréntesis | `src/lib/yahoo-finance.test.ts` | `"should show the percent between a single pair of parentheses when the page has "%s""` | COVERED |
+| MUST usar `N/A` para cada dato que no esté en la página | `src/lib/yahoo-finance.test.ts` | `"should use N/A when the page has no %s"` | COVERED |
 | MUST incluir como máximo `settings.maxNewsToAnalyze` noticias por símbolo | `src/lib/yahoo-finance.test.ts` | `"should include at most maxNewsToAnalyze news per symbol (5)"`, `"should include at most maxNewsToAnalyze news per symbol (2)"` | COVERED |
-| MUST abrir solo artículos de `finance.yahoo.com` bajo `/news/` o `/m/` (`[SENTINEL]` SSRF) | `src/lib/yahoo-finance.test.ts` | `"should open articles under /news/ and /m/ and include them"`, `"should not open or include news with the disallowed URL "%s""` | COVERED |
+| MUST abrir solo artículos de `finance.yahoo.com` bajo `/news/`, `/m/` o `/<sección>/articles/` (`[SENTINEL]` SSRF) | `src/lib/yahoo-finance.test.ts` | `"should open articles under /news/ and /m/ and include them"`, `"should open and include the section article "%s""`, `"should not open or include news with the disallowed URL "%s""` | COVERED |
 | MUST conservar el símbolo y sus demás noticias si falla un artículo | `src/lib/yahoo-finance.test.ts` | `"should keep the symbol and its other news when an article navigation fails"`, `"should keep the symbol and its other news when an article extraction fails"` | COVERED |
 | MUST lanzar un solo browser si no se provee `browserInstance` | `src/lib/yahoo-finance.test.ts` | `"should launch a single browser for all symbols when none is provided"` | COVERED |
 | MUST cerrar el browser propio (éxito o error) | `src/lib/yahoo-finance.test.ts` | `"should close its own browser after success"`, `"should close its own browser after failure"` | COVERED |
@@ -101,3 +109,4 @@ Obtiene de Yahoo Finance el precio y las noticias recientes de uno o más símbo
 | 2026-04-14 | Spec inicial creada |
 | 2026-12-27 | Se reemplaza `getYahooFinanceNews`, que nunca existió, por la API real. Cambio de comportamiento: los símbolos que fallan se omiten y el fallo total retorna string vacío en lugar de un mensaje de error |
 | 2026-12-27 | Tests unitarios sobre las funciones exportadas; reemplazan `tests/test-ssrf.test.ts`, que probaba una copia de la validación de URLs |
+| 2026-12-27 | Yahoo movió sus artículos a `/<sección>/articles/` y el precio a `qsp-price`: se aceptan las rutas nuevas y se lee el precio de los elementos nuevos |

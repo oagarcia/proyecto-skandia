@@ -4,7 +4,7 @@ import { getBrowser } from '@/lib/browser';
 import { GoogleGenerativeAI, Part } from '@google/generative-ai';
 import { getPortfolioPdf } from '@/lib/pdf-scraper';
 import { buildPdfDataUrl } from '@/lib/portfolio-pdf-link';
-import { searchGoogleNews } from '@/lib/news-scraper';
+import { searchGoogleNews } from '@/lib/google-news';
 import { extractHoldingsFromPdf } from '@/lib/pdf-parser';
 import { yahooFinanceResearchConfig } from '@/config/yahoo-finance-settings';
 import { fetchYahooFinanceDataForSymbols } from '@/lib/yahoo-finance';
@@ -114,7 +114,7 @@ export async function POST(request: Request) {
                 }
 
                 console.log(`[Analyze API] Fetching Google news for query: ${query} `);
-                newsContext = await searchGoogleNews(query, browser || undefined);
+                newsContext = await searchGoogleNews(query);
 
                 if (!newsContext || newsContext.length < 50) {
                     console.log('[Analyze API] No specific news found, trying broader query...');
@@ -126,7 +126,7 @@ export async function POST(request: Request) {
                         console.log(`[Analyze API] Using first holding for fallback: ${broadQuery}`);
                     }
 
-                    newsContext = await searchGoogleNews(broadQuery, browser || undefined);
+                    newsContext = await searchGoogleNews(broadQuery);
                 }
             }
 

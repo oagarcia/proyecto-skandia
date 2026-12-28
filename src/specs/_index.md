@@ -15,7 +15,7 @@ Estado de cobertura de Specification-Driven Development en el proyecto Skandia I
 | `intelligence.ts` | [intelligence.spec.md](lib/intelligence.spec.md) | ACTIVE | `intelligence.test.ts` | 100% |
 | `pdf-parser.ts` | [pdf-parser.spec.md](lib/pdf-parser.spec.md) | ACTIVE | `pdf-parser.test.ts` | 100% |
 | `browser.ts` | [browser.spec.md](lib/browser.spec.md) | ACTIVE | *(integración, sin unit tests)* | N/A |
-| `news-scraper.ts` | [news-scraper.spec.md](lib/news-scraper.spec.md) | ACTIVE | `news-scraper.test.ts` | parcial |
+| `google-news.ts` | [google-news.spec.md](lib/google-news.spec.md) | ACTIVE | `google-news.test.ts` | 100% |
 | `pdf-scraper.ts` | [pdf-scraper.spec.md](lib/pdf-scraper.spec.md) | ACTIVE | `pdf-scraper.test.ts` | 100% |
 | `portfolio-pdf-link.ts` | [portfolio-pdf-link.spec.md](lib/portfolio-pdf-link.spec.md) | ACTIVE | `portfolio-pdf-link.test.ts` | 100% |
 | `holdings.ts` | [holdings.spec.md](lib/holdings.spec.md) | ACTIVE | `holdings.test.ts` | 100% |

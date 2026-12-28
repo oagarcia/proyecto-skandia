@@ -50,7 +50,7 @@ Endpoint principal de análisis. Recibe un portafolio, una API Key de Gemini y u
 **Fetching paralelo (Fase 7 del flujo):**
 - MUST iniciar `getPortfolioPdf()` y Yahoo Finance en paralelo (`Promise.all`)
 - SHOULD continuar aunque alguno falle (los datos son opcionales para el análisis)
-- `getPortfolioPdf()` ya no usa el browser compartido (descarga solo por HTTP, ver `pdf-scraper.spec.md`); el browser compartido se usa para Yahoo Finance y Google News
+- `getPortfolioPdf()` ya no usa el browser compartido (descarga solo por HTTP, ver `pdf-scraper.spec.md`); el browser compartido solo se usa para Yahoo Finance (Google News usa RSS, ver `google-news.spec.md`)
 - MUST retornar en `pdfUrl` el PDF embebido como `data:` URL construido con `buildPdfDataUrl` (`src/lib/portfolio-pdf-link.ts`), o `null` si no se obtuvo el PDF
 
 **Lógica de noticias (Yahoo Finance):**
@@ -104,7 +104,7 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | `validatePortfolio` | COVERED (via validation.test.ts) |
 | `checkRateLimit` | COVERED (via rate-limit.test.ts) |
 | `getPortfolioPdf` | COVERED (input validation via pdf-scraper.test.ts) |
-| `searchGoogleNews` | COVERED (input validation via news-scraper.test.ts) |
+| `searchGoogleNews` | COVERED (input validation via google-news.test.ts) |
 | `extractHoldingsFromPdf` | COVERED (via pdf-parser.test.ts) |
 | `buildPdfDataUrl` | COVERED (via portfolio-pdf-link.test.ts) |
 
@@ -127,3 +127,4 @@ El análisis Gemini MUST generar secciones: Resumen, Rentabilidad, Perfil de Rie
 | 2026-12-14 | La validación de `model` respeta `aiSettings.restrictModels` (ver `validation.spec.md`) |
 | 2026-12-27 | Yahoo Finance indica el fallo con string vacío, ya no con un texto que empieza por "Error" |
 | 2026-12-27 | Tests de la ruta para la lógica de noticias de Yahoo Finance; se registran como MISSING las demás reglas MUST. Sin cambios de reglas |
+| 2026-12-27 | Google News ya no recibe el browser compartido |
