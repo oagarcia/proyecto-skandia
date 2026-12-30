@@ -65,7 +65,7 @@ async function checkAlerts(owner: string, state: HarvestState, funds: CatalogFun
         const { pending, notified: updated } = selectPending(alerts, notified[channel] ?? {}, today);
         if (pending.length === 0) return 'nothing-new';
         const result = await channels[channel](owner, buildMessage(pending, state.settings));
-        // Only a delivered alert is recorded, so a failed one is retried the next day
+        // Only a delivered alert is recorded, so a failed one is retried on the next run
         if (result === 'sent') notified[channel] = updated;
         return result;
     };

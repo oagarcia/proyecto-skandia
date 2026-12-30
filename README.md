@@ -125,11 +125,11 @@ Avisa cuándo conviene pasar ganancias de renta variable a FPV Strategist Liquid
    - `http://localhost:3000/api/auth/callback/google` (con `pnpm dev-https`, usa `https://`)
 3. **Variables:** agrega en Vercel las de [`.env.example`](.env.example), excepto `NEXTAUTH_URL`, y vuelve a desplegar. En local, cópialas a `.env.local`.
 
-4. **Avisos (opcional):** la app revisa tus fondos cada mañana ([`vercel.json`](vercel.json)) y avisa las alertas nuevas, sin montos. Necesita `CRON_SECRET`.
+4. **Avisos (opcional):** la app revisa tus fondos cada mañana, excepto los lunes ([`vercel.json`](vercel.json)), y avisa las alertas nuevas, sin montos. Necesita `CRON_SECRET`.
    - **Notificaciones:** crea las claves con `npx web-push generate-vapid-keys` y actívalas en cada dispositivo desde el panel. En iPhone, primero agrega la app a la pantalla de inicio desde Safari.
    - **Correo:** crea una cuenta en [Resend](https://resend.com) con el mismo correo de `HARVEST_ALLOWED_EMAIL` y guarda la clave en `RESEND_API_KEY`.
 
-5. **Historial de contratos:** esa misma revisión guarda cada día las unidades, el valor y el total de cada contrato. Los traslados aparecen el día en que los registras en la app, con los saldos de antes y después. Usa «Descargar historial» de vez en cuando: es la única copia que se puede leer sin la clave de cifrado.
+5. **Historial de contratos:** esa misma revisión guarda las unidades, el valor y el total de cada contrato. Los traslados aparecen el día en que los registras en la app, con los saldos de antes y después. Usa «Descargar historial» de vez en cuando: es la única copia que se puede leer sin la clave de cifrado.
 
 El login no funciona en los despliegues *preview*, porque su dirección no está registrada en Google. Guarda una copia de `HARVEST_ENCRYPTION_KEY` en un gestor de contraseñas: sin ella, los datos guardados no se pueden leer y el historial se pierde. Si la cambias por error, vuelve a poner la anterior; no borres los datos.
 
