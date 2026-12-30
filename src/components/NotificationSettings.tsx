@@ -6,7 +6,8 @@ import type { NotificationStatus } from '@/lib/harvest-api';
 import type { ChannelResult } from '@/lib/notifications';
 
 const ENDPOINT = '/api/harvest/notifications';
-const STALE_CHECK_MS = 2 * 24 * 60 * 60 * 1000;
+// There is no check on Mondays, so two days between checks is normal
+const STALE_CHECK_MS = 3 * 24 * 60 * 60 * 1000;
 const CONNECTION_ERROR = 'Sin conexión con el servidor. Intenta de nuevo.';
 
 type Device = 'on' | 'off' | 'blocked' | 'needs-install' | 'unsupported';
@@ -150,7 +151,7 @@ export default function NotificationSettings() {
         </div>
         <p role="status" className="text-emerald-400 empty:hidden">{message}</p>
         <p className={`text-xs ${isStale ? 'text-yellow-400' : 'text-slate-500'}`}>
-          La app revisa tus fondos cada mañana y avisa las alertas nuevas. Si una sigue activa, la repite a los 7 días. Los avisos no incluyen montos.
+          La app revisa tus fondos cada mañana, excepto los lunes, y avisa las alertas nuevas. Si una sigue activa, la repite a los 7 días. Los avisos no incluyen montos.
           {checkedAt && ` Última revisión: ${new Date(checkedAt).toLocaleDateString('es-CO', { dateStyle: 'long' })}.`}
           {isStale && ' Las revisiones recientes fallaron.'}
         </p>

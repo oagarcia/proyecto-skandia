@@ -2,12 +2,12 @@
 
 **Archivo:** `src/app/api/cron/harvest-alerts/route.ts`
 **Creada:** 2026-12-15
-**Última revisión:** 2026-12-16
+**Última revisión:** 2026-12-30
 **Estado:** ACTIVE
 
 ## Propósito
 
-Revisión diaria: guarda el registro del [historial](../lib/history-storage.spec.md), evalúa la cartera guardada y avisa las alertas nuevas. La ejecuta Vercel Cron según `vercel.json` (13:00 UTC, entre 8 y 9 a. m. en Colombia).
+Revisión diaria: guarda el registro del [historial](../lib/history-storage.spec.md), evalúa la cartera guardada y avisa las alertas nuevas. La ejecuta Vercel Cron según `vercel.json` (13:00 UTC, entre 8 y 9 a. m. en Colombia), de martes a domingo. Los lunes no corre: los mercados no se mueven el domingo y repetiría los mismos números.
 
 ## Contrato HTTP
 
@@ -15,7 +15,7 @@ Revisión diaria: guarda el registro del [historial](../lib/history-storage.spec
 
 1. MUST responder `401` sin el secreto correcto, o si `CRON_SECRET` no está configurado
 2. Sin cartera guardada → `200` sin enviar nada
-3. MUST enviar cada canal por separado, y registrar el aviso solo en el canal que lo entregó; el que falla reintenta al día siguiente
+3. MUST enviar cada canal por separado, y registrar el aviso solo en el canal que lo entregó; el que falla reintenta en la siguiente revisión
 4. MUST responder `500` si no hay datos para evaluar o un canal falla, para que se vea en Vercel
 5. MUST actualizar `checkedAt` solo si la cartera se pudo evaluar
 6. MUST guardar el historial y avisar por separado: si uno falla, el otro se hace igual, y responde `500`
@@ -46,3 +46,4 @@ Revisión diaria: guarda el registro del [historial](../lib/history-storage.spec
 |-------|--------|
 | 2026-12-15 | Spec inicial creada |
 | 2026-12-16 | Guarda el registro diario del historial |
+| 2026-12-30 | No corre los lunes |

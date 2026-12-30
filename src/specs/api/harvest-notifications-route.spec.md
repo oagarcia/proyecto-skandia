@@ -2,7 +2,7 @@
 
 **Archivo:** `src/app/api/harvest/notifications/route.ts`
 **Creada:** 2026-12-15
-**Última revisión:** 2026-12-15
+**Última revisión:** 2026-12-30
 **Estado:** ACTIVE
 
 ## Propósito
@@ -22,7 +22,7 @@ Registrar los dispositivos que reciben notificaciones y enviar una prueba.
 - MUST responder `400` si la suscripción no es válida, y `413` si el body supera 5.000 caracteres
 - MUST guardar la suscripción cifrada; nunca se devuelve al cliente
 
-`checkedAt` es la última revisión diaria que terminó bien. El panel avisa si tiene más de 2 días.
+`checkedAt` es la última revisión diaria que terminó bien. El panel avisa si tiene más de 3 días: del domingo al martes pasan 2, porque los lunes no hay revisión.
 
 ---
 
@@ -43,3 +43,4 @@ Registrar los dispositivos que reciben notificaciones y enviar una prueba.
 | Fecha | Cambio |
 |-------|--------|
 | 2026-12-15 | Spec inicial creada |
+| 2026-12-30 | El panel avisa a los 3 días, no a los 2: los lunes no hay revisión |

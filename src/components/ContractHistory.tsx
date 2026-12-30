@@ -351,7 +351,7 @@ const HistoryHeader = ({ children }: { children?: React.ReactNode }) => (
         <History className="text-emerald-400" />
         <h2 id="history-title" className="text-2xl font-semibold">Historial de contratos</h2>
       </div>
-      <p className="text-sm text-slate-400 mt-1">Un registro cada mañana, con el último valor de unidad publicado por Skandia</p>
+      <p className="text-sm text-slate-400 mt-1">Un registro cada mañana, excepto los lunes, con el último valor de unidad publicado por Skandia</p>
     </div>
     {children}
   </div>
